@@ -71,6 +71,8 @@ I write the brief (screens, flows, data per screen, states, antd constraint); yo
 
 `docker compose up` end to end, run the eval, fix what breaks, README (from decisions.md + open points), demo video script from the Gherkin specs, then polish.
 
+**Spec coverage gate** (before Wave 3 ends): the Gherkin harness currently turns unimplemented `@deterministic` scenarios into `todo`, so CI stays green with gaps. Add a check that fails when any `@deterministic` scenario has no steps.
+
 **Interview prep doc** (promised): code map, each core flow traced file by file, the ~10 most likely "change this live" requests with where each change goes, likely tough questions with short answers; then a rehearsal where the user makes 2–3 changes without Claude.
 Must explicitly cover the user's known gaps (from the mid-build self-assessment):
 - Embeddings and retrieval in depth, and the scale question (1,000 articles, 50 changes/week): retrieval, finding affected articles, cost, latency, reviewer workload.
