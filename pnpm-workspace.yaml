@@ -6,7 +6,7 @@ packages:
 # Shared versions for dependencies used by several workspace packages.
 catalog:
   typescript: ~6.0.3
-  '@types/node': ^24.0.0
+  '@types/node': ^26.6.11
   zod: ^4.6.7
   drizzle-orm: ^0.45.4
   pg: ^8.23.1
