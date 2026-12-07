@@ -36,10 +36,18 @@ export interface ChunkHit {
   content: string;
   /** RRF score (higher is better). */
   score: number;
-  /** 1-based rank in the vector leg, null when not found there (or keyword mode / no embedding). */
+  /**
+   * 1-based rank in the vector leg, null when not found there (or keyword mode). For a chunk whose
+   * embedding is still NULL this is its keyword rank, substituted (C16); see `vectorRankFromKeyword`.
+   */
   vectorRank: number | null;
   /** 1-based rank in the keyword leg, null when not found there. */
   keywordRank: number | null;
+  /**
+   * True when `vectorRank` is not a real vector-leg rank but the keyword rank of a not-yet-embedded
+   * chunk, counted in hybrid mode until the worker backfills its embedding (C16).
+   */
+  vectorRankFromKeyword: boolean;
 }
 
 export interface ChunkSearchResult {
@@ -98,6 +106,7 @@ interface HitRow extends Record<string, unknown> {
   score: number;
   vector_rank: number | null;
   keyword_rank: number | null;
+  vector_rank_from_keyword: boolean;
 }
 
 /**
@@ -110,6 +119,10 @@ interface HitRow extends Record<string, unknown> {
  * natural-language question still matches articles that contain only some of them, while negated
  * terms stay AND-ed: `pro -standard limits` → `('pro' | 'limit') & !'standard'`. `ts_rank_cd` (cover
  * density) ranks articles that contain more of the terms, closer together, higher.
+ *
+ * Unembedded chunks (C16): in hybrid mode a keyword hit whose embedding is still NULL also gets its
+ * keyword rank as its vector rank, so a just-published version is not outranked by every chunk both
+ * legs found during the seconds before the worker backfills its embedding.
  */
 export function hybridSearchSql(params: {
   query: string;
@@ -130,9 +143,9 @@ export function hybridSearchSql(params: {
       WHERE term <> ''
     ),
     keyword_hits AS (
-      SELECT s.id, row_number() OVER (ORDER BY s.rank_cd DESC, s.id) AS rank
+      SELECT s.id, s.unembedded, row_number() OVER (ORDER BY s.rank_cd DESC, s.id) AS rank
       FROM (
-        SELECT c.id, ts_rank_cd(c.tsv, q.query) AS rank_cd
+        SELECT c.id, ts_rank_cd(c.tsv, q.query) AS rank_cd, c.embedding IS NULL AS unembedded
         FROM ${articleChunks} AS c, q
         WHERE c.tsv @@ q.query
         ORDER BY rank_cd DESC, c.id
@@ -158,7 +171,13 @@ export function hybridSearchSql(params: {
     ? sql`
       UNION ALL
       SELECT id, 1.0 / (${rrfK} + rank) AS rrf, rank AS vector_rank, NULL::bigint AS keyword_rank
-      FROM vector_hits`
+      FROM vector_hits
+      UNION ALL
+      -- C16: not embedded yet (seconds until backfill), so its keyword rank stands in for its vector
+      -- rank: assumes new content ranks about as well by meaning as by keywords.
+      SELECT id, 1.0 / (${rrfK} + rank) AS rrf, rank AS vector_rank, NULL::bigint AS keyword_rank
+      FROM keyword_hits
+      WHERE unembedded`
     : sql``;
 
   return sql`
@@ -184,7 +203,8 @@ export function hybridSearchSql(params: {
            c.content,
            f.score,
            f.vector_rank,
-           f.keyword_rank
+           f.keyword_rank,
+           (f.vector_rank IS NOT NULL AND c.embedding IS NULL) AS vector_rank_from_keyword
     FROM fused AS f
     JOIN ${articleChunks} AS c ON c.id = f.id
     JOIN ${articles} AS a ON a.id = c.article_id AND a.current_version_id = c.version_id
@@ -221,6 +241,7 @@ async function runHybrid(
     score: Number(row.score),
     vectorRank: row.vector_rank === null ? null : Number(row.vector_rank),
     keywordRank: row.keyword_rank === null ? null : Number(row.keyword_rank),
+    vectorRankFromKeyword: row.vector_rank_from_keyword,
   }));
 }
 

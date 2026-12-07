@@ -152,11 +152,73 @@ describe('keyword-only fallback (C1)', () => {
       .where(eq(articleChunks.versionId, v2.versionId));
     expect(chunk?.embedding).toBeNull();
 
-    const result = await searchChunks(deps, 'up to 50 labels', { k: 5 });
-    expect(result.mode).toBe('hybrid');
+    const noKey = createTestDeps({ db: testDb.db, llmConfigured: false });
+    const result = await searchChunks(noKey, 'up to 50 labels', { k: 5 });
+    expect(result.mode).toBe('keyword');
     const hit = result.hits.find((h) => h.articleId === 'kb-006');
-    expect(hit).toMatchObject({ versionId: v2.versionId, versionNo: 2, vectorRank: null });
-    expect(hit?.keywordRank).toBe(1);
+    expect(hit).toMatchObject({
+      versionId: v2.versionId,
+      versionNo: 2,
+      keywordRank: 1,
+      vectorRank: null,
+      vectorRankFromKeyword: false,
+    });
+  });
+});
+
+describe('unembedded chunks in hybrid mode (C16)', () => {
+  it('lets a just-published, not yet embedded version compete with its keyword rank', async () => {
+    const query = 'Which plans include Timeline view?';
+    const embedding = hashEmbedding(query);
+    deps.models.embeddingModel.failing = true;
+    const v2 = await publishVersionFixture(deps, {
+      articleId: 'kb-018',
+      replace: [
+        [
+          'Timeline view is available on the Standard plan and above.',
+          'Timeline view is available on every plan.',
+        ],
+      ],
+    });
+    deps.models.embeddingModel.failing = false;
+    try {
+      const { mode, hits } = await searchChunks(deps, query, { queryEmbedding: embedding });
+      expect(mode).toBe('hybrid');
+      expect(hits).toHaveLength(8);
+
+      // The new version is keyword rank 1 and gets the same rank for the vector leg it is missing.
+      const fresh = hits.find((h) => h.versionId === v2.versionId);
+      expect(fresh).toMatchObject({
+        articleId: 'kb-018',
+        keywordRank: 1,
+        vectorRank: 1,
+        vectorRankFromKeyword: true,
+      });
+      expect(fresh?.score).toBeCloseTo(2 / (RRF_K + 1), 10);
+      expect(hits[0]?.versionId).toBe(v2.versionId);
+
+      // Keyword leg only (the old behaviour), 1 / (60 + 1) would rank it below every chunk found
+      // by both legs: outside the top 8.
+      const full = await searchChunks(deps, query, { queryEmbedding: embedding, k: 50 });
+      const ahead = full.hits.filter((h) => h.score > 1 / (RRF_K + 1));
+      expect(ahead.length).toBeGreaterThan(8);
+
+      // Embedded chunks keep their real vector rank and their usual RRF score.
+      const vectorOnly = await searchChunks(deps, 'zzzunmatchedterm', {
+        queryEmbedding: embedding,
+        k: 50,
+      });
+      const realVectorRank = new Map(vectorOnly.hits.map((h) => [h.chunkId, h.vectorRank]));
+      const embedded = full.hits.filter((h) => h.versionId !== v2.versionId);
+      expect(embedded.length).toBeGreaterThan(8);
+      for (const hit of embedded) {
+        expect(hit.vectorRankFromKeyword).toBe(false);
+        expect(hit.vectorRank).toBe(realVectorRank.get(hit.chunkId) ?? null);
+      }
+      expectRrfScores(full.hits);
+    } finally {
+      await backfill(deps); // embed the new chunk so later tests see a fully indexed table
+    }
   });
 });
 
