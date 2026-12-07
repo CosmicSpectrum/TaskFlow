@@ -46,8 +46,8 @@ async function failureOf(promise: Promise<unknown>): Promise<unknown> {
 }
 
 /**
- * Runs the queued `backfill-embeddings` job, as the worker does seconds after a write (C14). Until
- * then a new chunk only has the keyword leg, so hybrid search ranks it below embedded chunks.
+ * Runs the queued `backfill-embeddings` job, as the worker does seconds after a write (C14). Ranked
+ * searches here run after it, so a new chunk takes part in both legs of the hybrid search.
  */
 async function runWorker() {
   await deps.queue.work(JOBS.backfillEmbeddings, async () => {

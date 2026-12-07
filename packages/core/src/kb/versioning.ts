@@ -17,8 +17,10 @@ const VERSION_NO_UNIQUE = 'article_versions_article_id_version_no_unique';
 
 /**
  * First statement of every versioned write of an existing article (D6), inside its transaction.
- * `SELECT … FOR UPDATE` locks the article row, so concurrent writers of the same article queue here;
- * then the optimistic check: the current version must still be `baseVersionId`.
+ * `SELECT … FOR NO KEY UPDATE` locks the article row, so concurrent writers of the same article queue
+ * here; then the optimistic check: the current version must still be `baseVersionId`. Not
+ * `FOR UPDATE`: that would also block inserts that only reference the article by foreign key
+ * (proposals), which can deadlock with the change graph.
  * Returns the number the new version gets (current + 1).
  * @throws NotFoundError when the article does not exist.
  * @throws OutdatedError when the current version is no longer `baseVersionId` (409).
@@ -33,7 +35,7 @@ export async function lockArticleForWrite(
     .select({ currentVersionId: articles.currentVersionId })
     .from(articles)
     .where(eq(articles.id, articleId))
-    .for('update');
+    .for('no key update');
   if (!article?.currentVersionId) throw new NotFoundError('article', articleId);
 
   const current = await versionRef(tx, article.currentVersionId);
@@ -53,6 +55,12 @@ export type VersionToPublish = Omit<
   'id' | 'createdAt' | 'proposalId' | 'rolledBackFromVersionId'
 > &
   Partial<Pick<ArticleVersionRow, 'proposalId' | 'rolledBackFromVersionId'>>;
+
+/** The part of a version that a new version can copy from it. */
+export function contentOf(version: ArticleVersionRow) {
+  const { title, category, tags, url, bodyMd, status } = version;
+  return { title, category, tags, url, bodyMd, status };
+}
 
 /**
  * Second half of every versioned write, in the same transaction as the lock: append the version, move

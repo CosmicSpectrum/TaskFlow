@@ -7,31 +7,25 @@ import {
   type ReviewLessonRow,
   proposals,
 } from '@kb/db';
-import { type SQL, and, desc, eq } from '@kb/db/orm';
+import { and, desc, eq } from '@kb/db/orm';
 import type { ListProposalsQuery, Proposal, ProposalListResponse, VersionRef } from '@kb/shared';
 
 import type { CoreDeps } from '../deps.ts';
 import { NotFoundError } from '../errors.ts';
 
-type ProposalWithRelations = ProposalRow & {
+type ProposalWithRelations = Omit<ProposalRow, 'trace'> & {
   change: ProductChangeRow;
   article: (ArticleRow & { currentVersion: ArticleVersionRow | null }) | null;
   baseVersion: ArticleVersionRow | null;
   appliedLessons: { lesson: ReviewLessonRow }[];
 };
 
-function findProposals(db: CoreDeps['db'], where: SQL | undefined) {
-  return db.query.proposals.findMany({
-    where,
-    orderBy: [desc(proposals.createdAt), desc(proposals.id)],
-    with: {
-      change: true,
-      article: { with: { currentVersion: true } },
-      baseVersion: true,
-      appliedLessons: { with: { lesson: true } },
-    },
-  });
-}
+const RELATIONS = {
+  change: true,
+  article: { with: { currentVersion: true } },
+  baseVersion: true,
+  appliedLessons: { with: { lesson: true } },
+} as const;
 
 function toVersionRef(version: ArticleVersionRow | null): VersionRef | null {
   return version ? { id: version.id, versionNo: version.versionNo } : null;
@@ -78,21 +72,27 @@ export async function listProposals(
   query: ListProposalsQuery,
 ): Promise<ProposalListResponse> {
   const { status, changeId, articleId, type } = query;
-  const rows = await findProposals(
-    deps.db,
-    and(
+  const rows = await deps.db.query.proposals.findMany({
+    // Traces are large and only the detail view shows them.
+    columns: { trace: false },
+    where: and(
       status ? eq(proposals.status, status) : undefined,
       changeId ? eq(proposals.changeId, changeId) : undefined,
       articleId ? eq(proposals.articleId, articleId) : undefined,
       type ? eq(proposals.type, type) : undefined,
     ),
-  );
+    orderBy: [desc(proposals.createdAt), desc(proposals.id)],
+    with: RELATIONS,
+  });
   return { items: rows.map(toProposal) };
 }
 
 /** GET /api/proposals/:id: a list item plus the graph `trace`. */
 export async function getProposal(deps: CoreDeps, proposalId: string): Promise<Proposal> {
-  const [row] = await findProposals(deps.db, eq(proposals.id, proposalId));
+  const row = await deps.db.query.proposals.findFirst({
+    where: eq(proposals.id, proposalId),
+    with: RELATIONS,
+  });
   if (!row) throw new NotFoundError('proposal', proposalId);
   return { ...toProposal(row), trace: row.trace ?? [] };
 }

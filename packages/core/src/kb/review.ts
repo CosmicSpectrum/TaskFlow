@@ -11,7 +11,6 @@ import {
 import { and, eq } from '@kb/db/orm';
 import type {
   AcceptProposalRequest,
-  LessonFeedbackKind,
   Proposal,
   RegenerateProposalRequest,
   RegenerateProposalResponse,
@@ -21,10 +20,14 @@ import type {
 import type { CoreDeps } from '../deps.ts';
 import { LlmNotConfiguredError, NotFoundError, NotPendingError } from '../errors.ts';
 import { JOBS } from '../queue/jobs.ts';
-import { contentOf } from './articles.ts';
 import { InvalidReviewError } from './errors.ts';
 import { getProposal } from './proposals.ts';
-import { lockArticleForWrite, publishVersion, toOutdatedOnVersionConflict } from './versioning.ts';
+import {
+  contentOf,
+  lockArticleForWrite,
+  publishVersion,
+  toOutdatedOnVersionConflict,
+} from './versioning.ts';
 
 function assertPending(
   proposal: ProposalRow | undefined,
@@ -112,40 +115,28 @@ async function applyProposal(
 }
 
 /**
- * Queued after the review has committed. A queue failure is logged, not thrown: the reviewer's
- * decision is already saved, and an error would suggest it was not.
- */
-async function queueLesson(
-  deps: CoreDeps,
-  proposalId: string,
-  kind: LessonFeedbackKind,
-): Promise<void> {
-  try {
-    await deps.queue.enqueue(JOBS.extractLesson, { proposalId, kind });
-  } catch (error) {
-    deps.logger.error({ err: error, proposalId, kind }, 'could not queue lesson extraction');
-  }
-}
-
-/**
  * POST /api/proposals/:id/accept. One transaction: lock the pending proposal, publish the new version
- * (`OutdatedError` if the article moved on), mark the proposal accepted. Edit-and-accept then queues
- * lesson extraction (C8). Returns the updated proposal.
+ * (`OutdatedError` if the article moved on), mark the proposal accepted and, for edit-and-accept,
+ * queue lesson extraction (C8). Returns the updated proposal.
  */
 export async function acceptProposal(
   deps: CoreDeps,
   proposalId: string,
   request: AcceptProposalRequest,
 ): Promise<Proposal> {
-  // Remembered outside the transaction for the version-conflict safety net below.
-  let target: { articleId: string; baseVersionId: string } | undefined;
+  // For the safety net in `catch`. Read up front because the target of an update or archive proposal
+  // never changes; a `create` proposal has no base version.
+  const [target] = await deps.db
+    .select({ articleId: proposals.articleId, baseVersionId: proposals.baseVersionId })
+    .from(proposals)
+    .where(eq(proposals.id, proposalId));
+
   try {
     const accepted = await deps.db.transaction(async (tx) => {
       const proposal = await lockPendingProposal(tx, proposalId);
       if (proposal.type === 'archive' && request.edited) {
         throw new InvalidReviewError('body.edited', 'An archive proposal has no content to edit');
       }
-      if (proposal.type !== 'create') target = targetOf(proposal);
 
       const { articleId, versionId } = await applyProposal(deps, tx, proposal, request);
       await tx
@@ -160,21 +151,26 @@ export async function acceptProposal(
           reviewedAt: deps.clock.now(),
         })
         .where(eq(proposals.id, proposalId));
+      if (request.edited) {
+        await deps.queue.enqueue(
+          JOBS.extractLesson,
+          { proposalId, kind: 'edited' },
+          { executor: tx },
+        );
+      }
       return { changeId: proposal.changeId, articleId, versionId };
     });
     deps.logger.info({ proposalId, ...accepted }, 'proposal accepted');
   } catch (error) {
-    if (!target) throw error;
+    if (!target?.articleId || !target.baseVersionId) throw error;
     throw await toOutdatedOnVersionConflict(deps.db, target.articleId, target.baseVersionId, error);
   }
-
-  if (request.edited) await queueLesson(deps, proposalId, 'edited');
   return getProposal(deps, proposalId);
 }
 
 /**
- * POST /api/proposals/:id/reject. The article is left as is (C7). A reason queues lesson extraction;
- * without one there is nothing to learn from (C8).
+ * POST /api/proposals/:id/reject. The article is left as is (C7). A reason queues lesson extraction in
+ * the same transaction; without one there is nothing to learn from (C8).
  */
 export async function rejectProposal(
   deps: CoreDeps,
@@ -192,11 +188,16 @@ export async function rejectProposal(
         reviewedAt: deps.clock.now(),
       })
       .where(eq(proposals.id, proposalId));
+    if (request.reason) {
+      await deps.queue.enqueue(
+        JOBS.extractLesson,
+        { proposalId, kind: 'rejected' },
+        { executor: tx },
+      );
+    }
     return proposal.changeId;
   });
   deps.logger.info({ proposalId, changeId }, 'proposal rejected');
-
-  if (request.reason) await queueLesson(deps, proposalId, 'rejected');
   return getProposal(deps, proposalId);
 }
 

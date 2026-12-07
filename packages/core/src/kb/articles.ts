@@ -3,7 +3,6 @@ import {
   type ArticleRow,
   type ArticleVersionRow,
   type DbExecutor,
-  type DbTransaction,
   articleVersions,
   articles,
   proposals,
@@ -25,6 +24,7 @@ import type { CoreDeps } from '../deps.ts';
 import { NotFoundError } from '../errors.ts';
 import {
   type VersionToPublish,
+  contentOf,
   lockArticleForWrite,
   publishVersion,
   toOutdatedOnVersionConflict,
@@ -85,7 +85,7 @@ function matchesKeywords(q: string) {
 /**
  * GET /api/articles. Current version of every article (active and archived), filtered by `category`
  * and `status` (the current version's) and by keyword `q` (works without an LLM key), paginated,
- * ordered by id.
+ * ordered by article number.
  */
 export async function listArticles(
   deps: CoreDeps,
@@ -105,7 +105,8 @@ export async function listArticles(
     .where(where);
   const rows = await selectArticles(deps.db)
     .where(where)
-    .orderBy(asc(articles.id))
+    // Length first, so that kb-1000 comes after kb-999.
+    .orderBy(sql`length(${articles.id})`, asc(articles.id))
     .limit(pageSize)
     .offset((page - 1) * pageSize);
 
@@ -169,12 +170,6 @@ export async function getArticleVersion(
 
 // --- Manual writes -------------------------------------------------------------------------------
 
-/** The part of a version that a new version can copy from it. */
-export function contentOf(version: ArticleVersionRow) {
-  const { title, category, tags, url, bodyMd, status } = version;
-  return { title, category, tags, url, bodyMd, status };
-}
-
 /** What a manual write decides; `writeArticle` adds the article id and version number. */
 type NextVersion = Omit<VersionToPublish, 'articleId' | 'versionNo'>;
 
@@ -186,16 +181,13 @@ async function writeArticle(
   deps: CoreDeps,
   articleId: string,
   baseVersionId: string,
-  nextVersion: (
-    tx: DbTransaction,
-    current: ArticleVersionRow,
-  ) => NextVersion | Promise<NextVersion>,
+  nextVersion: (current: ArticleVersionRow) => NextVersion,
 ): Promise<ArticleDetail> {
   try {
     const published = await deps.db.transaction(async (tx) => {
       const versionNo = await lockArticleForWrite(tx, articleId, baseVersionId);
       const current = await findVersion(tx, articleId, baseVersionId);
-      const version = await nextVersion(tx, current);
+      const version = nextVersion(current);
       await publishVersion(deps, tx, { ...version, articleId, versionNo });
       return { versionNo, source: version.source };
     });
@@ -215,7 +207,7 @@ export function editArticle(
   articleId: string,
   request: UpdateArticleRequest,
 ): Promise<ArticleDetail> {
-  return writeArticle(deps, articleId, request.baseVersionId, (_tx, current) => ({
+  return writeArticle(deps, articleId, request.baseVersionId, (current) => ({
     ...contentOf(current),
     title: request.title,
     category: request.category,
@@ -236,7 +228,7 @@ export function archiveArticle(
   articleId: string,
   request: ArchiveArticleRequest,
 ): Promise<ArticleDetail> {
-  return writeArticle(deps, articleId, request.baseVersionId, (_tx, current) => ({
+  return writeArticle(deps, articleId, request.baseVersionId, (current) => ({
     ...contentOf(current),
     status: 'archived',
     source: 'manual',
@@ -249,19 +241,18 @@ export function archiveArticle(
  * POST /api/articles/:id/rollback: a NEW version copied from `toVersionId`. The status is copied too,
  * so rolling back an archive restores the article.
  */
-export function rollbackArticle(
+export async function rollbackArticle(
   deps: CoreDeps,
   articleId: string,
   request: RollbackArticleRequest,
 ): Promise<ArticleDetail> {
-  return writeArticle(deps, articleId, request.baseVersionId, async (tx) => {
-    const target = await findVersion(tx, articleId, request.toVersionId);
-    return {
-      ...contentOf(target),
-      source: 'rollback',
-      rolledBackFromVersionId: target.id,
-      author: request.author,
-      note: request.note ?? null,
-    };
-  });
+  // Versions are append-only, so the one to copy can be read before the transaction.
+  const target = await findVersion(deps.db, articleId, request.toVersionId);
+  return writeArticle(deps, articleId, request.baseVersionId, () => ({
+    ...contentOf(target),
+    source: 'rollback',
+    rolledBackFromVersionId: target.id,
+    author: request.author,
+    note: request.note ?? null,
+  }));
 }

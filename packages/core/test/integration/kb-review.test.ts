@@ -58,16 +58,6 @@ describe('lesson extraction is queued', () => {
 
     expect(lessonJobs()).toEqual([]);
   });
-
-  it('and a queue failure does not undo or fail the review', async () => {
-    const proposalId = await pendingProposal();
-    deps.queue.failNextEnqueue();
-
-    const rejected = await kb.rejectProposal(deps, proposalId, { reviewer: 'Dana', reason: 'no' });
-
-    expect(rejected.status).toBe('rejected');
-    expect(lessonJobs()).toEqual([]);
-  });
 });
 
 describe('requestRegenerate', () => {

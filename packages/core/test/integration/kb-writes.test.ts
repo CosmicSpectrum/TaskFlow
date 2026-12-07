@@ -1,4 +1,4 @@
-import { articleVersions, articles, seedArticles } from '@kb/db';
+import { articleVersions, articles, proposals, seedArticles } from '@kb/db';
 import { count, sql } from '@kb/db/orm';
 import { type TestDatabase, resetDatabase, startTestDatabase } from '@kb/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -6,14 +6,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { JOBS, kb } from '../../src/index.ts';
 import type { EnqueueOptions, JobName, JobPayload } from '../../src/queue/index.ts';
 import { InMemoryJobQueue, type TestDeps, createTestDeps } from '../../src/testing/index.ts';
-import { chunksOf, currentVersion, insertProposal } from '../support/kb-fixtures.ts';
+import { chunksOf, currentVersion, ensureChange, insertProposal } from '../support/kb-fixtures.ts';
 
 /**
  * Stands in for pg-boss: inserts a row through the caller's executor, so the test can see whether the
  * job commits and rolls back with the write.
  */
 class TableQueue extends InMemoryJobQueue {
-  failAfterInsert = false;
+  /** Fails when this job is queued, after its row was inserted. */
+  failOn: JobName | null = null;
 
   override async enqueue<N extends JobName>(
     job: N,
@@ -21,7 +22,7 @@ class TableQueue extends InMemoryJobQueue {
     options?: EnqueueOptions,
   ): Promise<string | null> {
     await options?.executor?.execute(sql`INSERT INTO test_jobs (name) VALUES (${job})`);
-    if (this.failAfterInsert) throw new Error('queue is down');
+    if (this.failOn === job) throw new Error('queue is down');
     return super.enqueue(job, payload, options);
   }
 }
@@ -83,7 +84,7 @@ describe('manual writes', () => {
   });
 
   it('rolls the version back when the job cannot be queued, and the job with it', async () => {
-    queue.failAfterInsert = true;
+    queue.failOn = JOBS.backfillEmbeddings;
 
     await expect(
       kb.editArticle(deps, 'kb-006', await editRequest('kb-006', 'Never saved.')),
@@ -153,6 +154,101 @@ describe('manual writes', () => {
   });
 });
 
+describe('the article lock', () => {
+  it('does not block a proposal that references the article by foreign key', async () => {
+    const base = await currentVersion(testDb.db, 'kb-006');
+    const changeId = await ensureChange(testDb.db, 'CHG-001');
+
+    await testDb.db.transaction(async (writer) => {
+      await kb.lockArticleForWrite(writer, 'kb-006', base.id);
+      // A second connection, as the change graph has, while the write holds its lock.
+      await testDb.db.transaction(async (other) => {
+        await other.execute(sql`SET LOCAL lock_timeout = '2s'`);
+        await other.insert(proposals).values({
+          changeId,
+          type: 'update',
+          articleId: 'kb-006',
+          baseVersionId: base.id,
+          rationale: 'inserted during a write',
+        });
+      });
+    });
+
+    expect((await kb.getArticle(deps, 'kb-006')).pendingProposals).toBe(1);
+  });
+});
+
+describe('lesson jobs', () => {
+  const proposal = () =>
+    insertProposal(testDb.db, { articleId: 'kb-023', replace: [['250', '1,000']] });
+
+  async function editAndAccept(proposalId: string) {
+    const { proposed } = await kb.getProposal(deps, proposalId);
+    return kb.acceptProposal(deps, proposalId, {
+      reviewer: 'Dana',
+      reason: undefined,
+      edited: proposed!,
+    });
+  }
+
+  it("are queued inside the review's transaction", async () => {
+    const rejected = await proposal();
+    await kb.rejectProposal(deps, rejected, { reviewer: 'Dana', reason: 'no' });
+    expect(await storedJobs()).toEqual([JOBS.extractLesson]);
+
+    await editAndAccept(await proposal());
+
+    expect(await storedJobs()).toEqual([
+      JOBS.extractLesson,
+      JOBS.backfillEmbeddings,
+      JOBS.extractLesson,
+    ]);
+  });
+
+  it('roll a rejection back when they cannot be queued', async () => {
+    const proposalId = await proposal();
+    queue.failOn = JOBS.extractLesson;
+
+    await expect(
+      kb.rejectProposal(deps, proposalId, { reviewer: 'Dana', reason: 'no' }),
+    ).rejects.toThrow('queue is down');
+
+    expect(await kb.getProposal(deps, proposalId)).toMatchObject({
+      status: 'pending',
+      reviewer: null,
+    });
+    expect(await storedJobs()).toEqual([]);
+  });
+
+  it('roll an edit-and-accept back when they cannot be queued', async () => {
+    const proposalId = await proposal();
+    queue.failOn = JOBS.extractLesson;
+
+    await expect(editAndAccept(proposalId)).rejects.toThrow('queue is down');
+
+    expect((await kb.getProposal(deps, proposalId)).status).toBe('pending');
+    expect((await currentVersion(testDb.db, 'kb-023')).versionNo).toBe(1);
+    expect(await storedJobs()).toEqual([]);
+  });
+});
+
+describe('article ids past 999', () => {
+  it('are listed in numeric order', async () => {
+    await testDb.db.execute(sql`SELECT setval('article_id_seq', 998)`);
+    for (const title of ['First', 'Second']) {
+      const proposalId = await insertProposal(testDb.db, {
+        type: 'create',
+        content: { title, category: 'Boards', tags: [], bodyMd: 'Body.' },
+      });
+      await kb.acceptProposal(deps, proposalId, { reviewer: 'Dana', reason: undefined });
+    }
+
+    const { items } = await kb.listArticles(deps, { page: 1, pageSize: 100 });
+
+    expect(items.slice(-3).map((a) => a.id)).toEqual(['kb-030', 'kb-999', 'kb-1000']);
+  });
+});
+
 describe('accepting a proposal', () => {
   const newArticle = {
     title: 'Automation Run History',
@@ -163,7 +259,7 @@ describe('accepting a proposal', () => {
 
   it('leaves nothing behind when publishing fails: the proposal stays pending', async () => {
     const proposalId = await insertProposal(testDb.db, { type: 'create', content: newArticle });
-    queue.failAfterInsert = true;
+    queue.failOn = JOBS.backfillEmbeddings;
 
     await expect(
       kb.acceptProposal(deps, proposalId, { reviewer: 'Dana', reason: undefined }),
