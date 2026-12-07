@@ -1,5 +1,5 @@
 /**
- * KB services (owner: B1, `core/kb/`). Read models for the API and every versioned write (D6, D11).
+ * KB services (`core/kb/`). Read models for the API and every versioned write (D6, D11).
  *
  * Every write follows one recipe (docs/data-model.md), in ONE transaction:
  * `lockArticleForWrite` (row lock + base-version check → `OutdatedError`, 409), then `publishVersion`

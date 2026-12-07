@@ -1,5 +1,5 @@
 /**
- * Arranges changes and proposals for the kb service tests. The change graph (B4) creates them in
+ * Arranges changes and proposals for the kb service tests. The change graph creates them in
  * production; here they are inserted directly.
  */
 import {

@@ -24,11 +24,9 @@ import { describeSpec, loadSpec } from './support/harness.ts';
 const feature = await loadSpec('answering');
 
 /**
- * Step definitions for specs/answering.feature. Unimplemented scenarios are reported as todo
- * (see specs/README.md, "Running the specs").
- *
- * Owners: B2 (answer graph, gaps, quote check, citations).
- * "A citation is marked when its article has moved on" publishes version 2 with B1's `kb.editArticle`.
+ * Step definitions for specs/answering.feature (see specs/README.md, "Running the specs"): the answer
+ * graph, gaps, quote check and citations. "A citation is marked when its article has moved on"
+ * publishes version 2 with `kb.editArticle`.
  */
 
 let testDb: TestDatabase;

@@ -16,11 +16,11 @@ export type JobName = (typeof JOBS)[keyof typeof JOBS];
  * compiler require exactly one schema per job name.
  */
 export const JOB_PAYLOAD_SCHEMAS = {
-  /** Scheduled (FEED_POLL_CRON): fetch new changelog items and ingest them (B3, D8). */
+  /** Scheduled (FEED_POLL_CRON): fetch new changelog items and ingest them (D8). */
   [JOBS.pollFeed]: z.object({}),
-  /** Run the change graph for one product change (B4 `processChange`). */
+  /** Run the change graph for one product change (`changes.processChange`). */
   [JOBS.processChange]: z.object({ changeId: UuidSchema }),
-  /** Distill a rejection-with-reason or an edit-and-accept into a reviewer lesson (D10, B4). */
+  /** Distill a rejection-with-reason or an edit-and-accept into a reviewer lesson (D10). */
   [JOBS.extractLesson]: z.object({ proposalId: UuidSchema, kind: LessonFeedbackKindSchema }),
   /** Create missing chunks and fill missing embeddings (C1, `indexing.backfill`). */
   [JOBS.backfillEmbeddings]: z.object({}),

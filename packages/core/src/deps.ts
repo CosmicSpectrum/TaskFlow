@@ -48,7 +48,7 @@ export const noopLogger: Logger = {
  * const deps: CoreDeps = {
  *   db: createDb(config.DATABASE_URL, { applicationName: 'api' }),
  *   models: createModelProvider(config),
- *   queue,                       // pg-boss implementation from core/queue (B3)
+ *   queue,                       // pg-boss implementation from core/queue
  *   config,
  *   logger: pino(),              // or app.log in Fastify
  *   clock: systemClock,

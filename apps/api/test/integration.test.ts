@@ -1,4 +1,4 @@
-/** The routes this app implements itself (no builder behind them), on real Postgres without a key. */
+/** Routes the API implements itself (no core service behind them), on real Postgres without a key. */
 import { InMemoryJobQueue, testConfig } from '@kb/core/testing';
 import { productChanges, seedArticles } from '@kb/db';
 import { type TestDatabase, startTestDatabase } from '@kb/db/testing';

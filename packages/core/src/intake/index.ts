@@ -1,5 +1,5 @@
 /**
- * Change intake (owner: B3, `core/intake/`): feed and manual changes enter the same table and the same
+ * Change intake (`core/intake/`): feed and manual changes enter the same table and the same
  * `process-change` job (D8). Every change is stored once and processed once.
  */
 import { randomUUID } from 'node:crypto';
@@ -31,8 +31,8 @@ const FEED_TIMEOUT_MS = 10_000;
 /**
  * One item of the changelog feed (`GET /changes?after=<cursor>` served by `apps/changelog-mock` from
  * `data/taskflow-product-changes.csv`). JSON field names mirror the CSV columns in camelCase;
- * `plansAffected` is the CSV's `;`-separated list split into an array. B3 owns both ends and may extend
- * this schema.
+ * `plansAffected` is the CSV's `;`-separated list split into an array. The mock and this schema change
+ * together.
  */
 export const FeedItemSchema = z.object({
   /** `CHG-001`: becomes `product_changes.external_id` (UNIQUE with source `feed`). */
@@ -113,8 +113,8 @@ function storeChange(deps: CoreDeps, change: IncomingChange): Promise<ProductCha
  * change is never stored without its job (D5, D8). Without an LLM key rows are stored with status
  * `waiting_for_ai` and no job (C2). Deterministic correction detection (D9) happens here: when the
  * description names an already stored change (`referencedChangeIds` from `core/changes`), set
- * `supersedes_change_id`. Phrasing-based detection ("the November 16 announcement") is B4's normalize
- * step, which also marks the earlier change's pending proposals superseded.
+ * `supersedes_change_id`. Phrasing-based detection ("the November 16 announcement") is the change
+ * graph's normalize step, which also marks the earlier change's pending proposals superseded.
  * Specs: change-intake.feature "Each feed change is stored and processed exactly once", "With a key, a
  * change is never stored without its processing job", "A change that names an earlier change ID is
  * recorded as its correction"; runtime.feature "Product changes are kept and wait for AI".

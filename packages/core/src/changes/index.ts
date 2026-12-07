@@ -1,5 +1,5 @@
 /**
- * Change graph (owner: B4, `core/changes/`), D9:
+ * Change graph (`core/changes/`), D9:
  * normalize (incl. old names in search queries; correction detection) → retrieve lessons (C6) →
  * candidate retrieval (`searchArticles`) → screen each candidate (parallel) → plan actions → draft per
  * action (targeted edits, today's date from `deps.clock`) → deterministic validation (`applyEdits`,

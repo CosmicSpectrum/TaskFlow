@@ -1,5 +1,5 @@
 /**
- * Answer graph (owner: B2, `core/answer/`), D7:
+ * Answer graph (`core/answer/`), D7:
  * history window → (rewrite, only with history) → retrieve (`searchChunks`) → grade (all chunks,
  * one call) → (≤ 1 query rewrite + re-retrieve when nothing relevant) → generate with citations (sources
  * newest first, with dates) → verify (deterministic quote check + LLM judge; ≤ 1 regeneration with

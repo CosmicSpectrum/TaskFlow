@@ -48,7 +48,7 @@ export interface WorkOptions {
 
 /**
  * The job queue behind the worker (D5). A small interface so pg-boss can be swapped for SQS or Kafka
- * at scale. Implementations: pg-boss (`core/queue`, B3) and `InMemoryJobQueue` (`@kb/core/testing`).
+ * at scale. Implementations: pg-boss (`core/queue`) and `InMemoryJobQueue` (`@kb/core/testing`).
  *
  * Contract for implementations:
  * - `enqueue` validates the payload against `JOB_PAYLOAD_SCHEMAS[job]` and throws on invalid input.
@@ -58,7 +58,7 @@ export interface WorkOptions {
  * - With `executor`, the insert participates in that transaction (rolled back with it).
  * - Retries with backoff and a dead-letter for jobs that fail every retry. Handlers get `attempt` and
  *   `isLastAttempt` in `JobContext`; `process-change` sets the change to `failed` when an attempt
- *   with `isLastAttempt` throws, and leaves the status alone on earlier attempts (B3/B4).
+ *   with `isLastAttempt` throws, and leaves the status alone on earlier attempts.
  */
 export interface JobQueue {
   /** Starts the queue (creates queues, begins polling for registered workers). Idempotent. */

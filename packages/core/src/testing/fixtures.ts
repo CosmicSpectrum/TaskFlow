@@ -36,8 +36,8 @@ export interface VersionFixture {
  * `core/kb` must use (docs/data-model.md), without going through the kb services: embeddings computed
  * before the transaction (null when unavailable); inside it, `lockArticleForWrite`, insert the
  * version, move the pointer, replace the chunks; a version-number conflict becomes `OutdatedError`.
- * Lets builders arrange "kb-024 is at version 2" before B1's services exist. Production writes go
- * through `core/kb` only.
+ * Lets tests arrange "kb-024 is at version 2" without the KB services in `core/kb`. Production writes
+ * go through `core/kb` only.
  */
 export async function publishVersionFixture(
   deps: Pick<CoreDeps, 'db' | 'models' | 'logger' | 'clock'>,

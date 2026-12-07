@@ -84,20 +84,3 @@ export class LlmNotConfiguredError extends CoreError {
     this.name = 'LlmNotConfiguredError';
   }
 }
-
-/** Wave 1 builders that own the stubbed core modules (docs/build-plan.md). */
-export type Builder =
-  'B1 (core/kb)' | 'B2 (core/answer)' | 'B3 (core/intake)' | 'B4 (core/changes, core/lessons)';
-
-/**
- * Thrown by Wave 0 stubs. Not a `CoreError`: it is a programming error and maps to 500 INTERNAL.
- */
-export class NotImplementedError extends Error {
-  readonly owner: Builder;
-
-  constructor(what: string, owner: Builder) {
-    super(`${what} is not implemented yet (owner: ${owner})`);
-    this.name = 'NotImplementedError';
-    this.owner = owner;
-  }
-}

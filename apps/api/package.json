@@ -2,7 +2,7 @@
   "name": "@kb/api",
   "version": "0.0.0",
   "private": true,
-  "description": "HTTP API (Fastify). Filled in Wave 1.",
+  "description": "HTTP API (Fastify) for the web app: a thin layer over @kb/core for articles, review, changes and questions.",
   "type": "module",
   "scripts": {
     "dev": "node --env-file-if-exists=../../.env --conditions=@kb/source --watch src/index.ts",

@@ -2,7 +2,7 @@
   "name": "@kb/web",
   "version": "0.0.0",
   "private": true,
-  "description": "Review and chat UI (React + Vite). Filled in Wave 2.",
+  "description": "Web app (React + Vite): article library and editor, review queue, changes feed, chat and knowledge gaps.",
   "type": "module",
   "scripts": {
     "dev": "vite",
