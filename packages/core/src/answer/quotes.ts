@@ -1,0 +1,27 @@
+/**
+ * Deterministic quote check (D7): a citation's quote must appear verbatim in the cited version, compared
+ * after normalizing whitespace, Markdown symbols and case. Typographic quotes count as straight ones,
+ * because models often "prettify" `'` into `’`, and `&lt;` / `&gt;` count as `<` / `>`, in case the
+ * model copies the escaping of the prompt (`prompts/format.ts`).
+ */
+
+/** Markdown emphasis, code, heading and blockquote symbols: they change formatting, not meaning. */
+const MARKDOWN_SYMBOLS = /[*_`#>~]/g;
+
+export function normalizeForQuoteCheck(text: string): string {
+  return text
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replace(MARKDOWN_SYMBOLS, '')
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/** True when `quote` is non-empty and appears in `text` after normalization. */
+export function quoteAppearsIn(quote: string, text: string): boolean {
+  const needle = normalizeForQuoteCheck(quote);
+  return needle !== '' && normalizeForQuoteCheck(text).includes(needle);
+}
