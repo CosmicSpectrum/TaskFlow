@@ -184,6 +184,24 @@ D15 (UI scope) is deferred: it is decided through the Grok designer brief writte
 
 ---
 
+## Clarifications from the spec review (2026-12-07)
+
+Gaps found while writing `specs/`, resolved by the user.
+
+- **C1 (revises D11). Embedding never blocks a human's approved write.** If embedding fails or no key is set, the version still commits and goes live with chunk text and a null embedding (keyword-searchable immediately); the worker backfills embeddings when possible.
+- **C2. Changes without a key.** Feed and manual changes are always stored. Without a key they show "Waiting for AI"; when the worker starts with a key it enqueues every waiting change. Nothing lost, nothing processed twice.
+- **C3. Edits must match exactly once.** Drafting prompt asks for enough surrounding text to be unique. On zero or multiple matches: one retry with the error; on a second failure the proposal is not saved and the error is recorded on the change.
+- **C4. Regenerate.** Creates a new proposal for the same change and article; the old one becomes `superseded` (status already exists, no new column; the newer proposal is found by same change + article). "Outdated" is never stored: computed at read time from base version vs. current version.
+- **C5. Compliance check fails twice.** The proposal is saved with a visible "may conflict with lesson #N" warning; the reviewer decides.
+- **C6. Lesson scope = change type only.** Lessons are retrieved once per change by similarity, filtered by change type (update / new_feature / deprecation). No second filter by category or proposal type.
+- **C7. A rejected proposal leaves the article as is.** Expected behaviour: the reviewer can edit manually. Not tracked as an open point.
+- **C8. Reject reason is optional** (per the brief). No reason → no lesson. Edit-and-accept always yields a lesson candidate (the edit is the feedback). Acting on a non-pending proposal returns 409.
+- **C9. Knowledge gaps.** The brief requires declining *and flagging the gap*; the Knowledge gaps page is how we surface the flag. Gaps = declines for "not covered" or "couldn't verify", plus the missing part of partial answers. Off-topic and prompt-injection declines are logged as questions but not listed as gaps.
+- **C10. Archive scenarios** use a manually entered change against `kb-009` (stale 2024 guests article); no real CSV change leads to an archive.
+- **Demo storyline approved:** CHG-001 proposals → reject kb-023 update with a reason → lesson → CHG-004 supersedes and applies the lesson → accept kb-024 → answer changes 250 → 1,500 with "updated since" citation.
+
+---
+
 ## Deliberate open points (feed the README "Areas to improve")
 
 Kept open on purpose, with awareness of the trade-off.
