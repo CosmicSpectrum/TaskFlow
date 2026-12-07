@@ -24,7 +24,7 @@ The raw OpenAPI document is at `/api/docs/json`.
 | `src/errors.ts`   | maps everything thrown to the error envelope                     |
 | `src/security.ts` | helmet, CORS, rate limits                                        |
 | `src/docs.ts`     | OpenAPI and Swagger UI                                           |
-| `src/index.ts`    | entrypoint: listen and graceful shutdown                         |
+| `src/index.ts`    | entrypoint: producer-only job queue, listen, graceful shutdown   |
 
 To add a route: add it to `API_ROUTES` in `@kb/shared`, then add its handler. It does not compile
 without one.

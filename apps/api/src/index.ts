@@ -1,15 +1,20 @@
 /** API entrypoint: `node dist/index.js` (container) or `pnpm dev` (watch mode from source). */
+import { queue as jobs } from '@kb/core';
 import { createDb } from '@kb/db';
 import { parseConfig } from '@kb/shared';
+import { pino } from 'pino';
 
 import { buildApp } from './app.ts';
-import { unavailableQueue } from './queue.ts';
 
 const config = parseConfig(process.env);
 const db = createDb(config.DATABASE_URL, { applicationName: 'api' });
-// TODO(B3): build the pg-boss queue here (producer only) once B3 is merged, and delete queue.ts.
-// Until then every write that queues a job fails with 500.
-const queue = unavailableQueue;
+// The API only enqueues; the worker runs the jobs, the maintenance and the schedules.
+const queue = new jobs.PgBossJobQueue({
+  databaseUrl: config.DATABASE_URL,
+  concurrency: config.WORKER_CONCURRENCY,
+  logger: pino({ name: 'api-queue', level: config.LOG_LEVEL }), // the app, and app.log, come later
+  producerOnly: true,
+});
 const app = buildApp({ config, db, queue });
 
 /** In this order: in-flight requests may still enqueue, and the queue may still need the database. */
