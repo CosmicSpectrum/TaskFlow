@@ -13,6 +13,10 @@ export const StoredCitationSchema = z.object({
   n: z.number().int().min(1),
   articleId: ArticleIdSchema,
   versionId: UuidSchema,
+  /** Number of the cited version (source cards show "v3 · date", C12). */
+  versionNo: z.number().int().min(1),
+  /** `createdAt` of the cited version (C12). */
+  versionCreatedAt: TimestampSchema,
   title: z.string(),
   /** Public help-center URL of the cited article (null for articles created in Knowledge Brain). */
   url: z.string().nullable(),

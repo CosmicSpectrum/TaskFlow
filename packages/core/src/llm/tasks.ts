@@ -52,3 +52,17 @@ export const TASK_MODEL_KEY = {
 export function modelForTask(config: Pick<Config, ModelConfigKey>, task: LlmTask): string {
   return config[TASK_MODEL_KEY[task]];
 }
+
+/** Config keys holding the optional temperature of each chat model (C11). */
+export type TemperatureConfigKey = `${ModelConfigKey}_TEMPERATURE`;
+
+/**
+ * The configured temperature for a task: the one next to the task's model variable (C11).
+ * `undefined` = not configured, so the provider default applies.
+ */
+export function temperatureForTask(
+  config: Pick<Config, TemperatureConfigKey>,
+  task: LlmTask,
+): number | undefined {
+  return config[`${TASK_MODEL_KEY[task]}_TEMPERATURE`];
+}

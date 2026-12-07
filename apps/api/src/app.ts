@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 
 import { indexing, isLlmConfigured } from '@kb/core';
-import type { Db } from '@kb/db';
+import { type Db, productChanges } from '@kb/db';
+import { eq } from '@kb/db/orm';
 import { type Config, type HealthResponse, type SystemStatus, errorEnvelope } from '@kb/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
 
@@ -44,6 +45,7 @@ export function buildApp({ config, db }: AppDeps): FastifyInstance {
     return {
       llmConfigured: isLlmConfigured(config),
       embeddingsPending: await indexing.countPendingEmbeddings(db),
+      changesProcessing: await db.$count(productChanges, eq(productChanges.status, 'processing')),
       version: APP_VERSION,
     } satisfies SystemStatus;
   });

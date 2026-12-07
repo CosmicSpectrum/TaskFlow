@@ -77,6 +77,8 @@ export const ArticleSummarySchema = z.object({
   createdAt: TimestampSchema,
   /** Current version's `createdAt`. */
   updatedAt: TimestampSchema,
+  /** Pending proposals for this article (library column, article banner; C12). Derived at read time. */
+  pendingProposals: z.number().int().min(0),
 });
 export type ArticleSummary = z.infer<typeof ArticleSummarySchema>;
 

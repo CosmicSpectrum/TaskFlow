@@ -10,6 +10,8 @@ import { EMBEDDING_DIMENSIONS, LIMITS } from './limits.ts';
  */
 
 const positiveInt = z.coerce.number().int().positive();
+/** Optional sampling temperature (C11): unset = the provider's default, which is recommended. */
+const optionalTemperature = z.coerce.number().min(0).max(2).optional();
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'] as const;
 
@@ -34,6 +36,11 @@ export const ConfigSchema = z.object({
   MODEL_SCREEN: z.string().default('gemini-3.5-flash-lite'),
   MODEL_DRAFT: z.string().default('gemini-4-hydrogen'),
   MODEL_JUDGE: z.string().default('gemini-4-hydrogen'),
+  // Per-model temperature (C11). Unset = not passed to the provider at all.
+  MODEL_ANSWER_TEMPERATURE: optionalTemperature,
+  MODEL_SCREEN_TEMPERATURE: optionalTemperature,
+  MODEL_DRAFT_TEMPERATURE: optionalTemperature,
+  MODEL_JUDGE_TEMPERATURE: optionalTemperature,
 
   // --- Database (D2, D12)
   DATABASE_URL: z.url().default('postgres://kb:kb@localhost:5432/knowledge_brain'),

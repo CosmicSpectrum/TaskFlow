@@ -1,22 +1,23 @@
 # core/llm — models per task
 
-Every LLM call belongs to one **task**; the task picks the model from env (D4). Switching a model is an
-env change; switching provider is a new branch in `createModelProvider`.
+Every LLM call belongs to one **task**; the task picks the model and its optional temperature from env
+(D4, C11). Switching a model is an env change; switching provider is a new branch in
+`createModelProvider`.
 
-| Task         | Used by                                       | Env variable       | Default model           | Why                                                                |
-| ------------ | --------------------------------------------- | ------------------ | ----------------------- | ------------------------------------------------------------------ |
-| `answer`     | answer graph: generate the cited answer       | `MODEL_ANSWER`     | `gemini-3.8-flash`      | High volume, latency-sensitive, must stay faithful to sources.     |
-| `rewrite`    | answer graph: follow-up → standalone question | `MODEL_SCREEN`     | `gemini-3.5-flash-lite` | D7: a cheap rewrite step, only when there is history.              |
-| `grade`      | answer graph: relevance of all chunks         | `MODEL_ANSWER`     | `gemini-3.8-flash`      | Decides decline vs answer; on the latency path of every question.  |
-| `verify`     | answer graph: LLM judge after quote check     | `MODEL_ANSWER`     | `gemini-3.8-flash`      | Runs on every answer; the deterministic quote check does the rest. |
-| `normalize`  | change graph: structured change, corrections  | `MODEL_DRAFT`      | `gemini-4-hydrogen`     | Once per change; its output steers every later step.               |
-| `screen`     | change graph: per candidate article           | `MODEL_SCREEN`     | `gemini-3.5-flash-lite` | Runs per article per change: dominates cost at 1,000 articles.     |
-| `plan`       | change graph: create / update / archive plan  | `MODEL_DRAFT`      | `gemini-4-hydrogen`     | Low volume, quality matters most.                                  |
-| `draft`      | change graph: targeted edits / new article    | `MODEL_DRAFT`      | `gemini-4-hydrogen`     | Low volume, quality matters most.                                  |
-| `compliance` | change graph: does a draft break a lesson?    | `MODEL_SCREEN`     | `gemini-3.5-flash-lite` | D10: a flash-lite judge.                                           |
-| `lesson`     | learning loop: feedback → one general rule    | `MODEL_DRAFT`      | `gemini-4-hydrogen`     | Generalizing feedback well is the hard part of the loop.           |
-| `judge`      | eval: answer facts / proposal quality         | `MODEL_JUDGE`      | `gemini-4-hydrogen`     | A judge should be at least as strong as what it judges.            |
-| embeddings   | indexing, retrieval, lessons                  | `MODEL_EMBEDDINGS` | `gemini-embedding-001`  | 768 dims, separate `RETRIEVAL_QUERY` / `RETRIEVAL_DOCUMENT`.       |
+| Task         | Used by                                       | Env variable       | Temperature variable       | Default model           | Why                                                                |
+| ------------ | --------------------------------------------- | ------------------ | -------------------------- | ----------------------- | ------------------------------------------------------------------ |
+| `answer`     | answer graph: generate the cited answer       | `MODEL_ANSWER`     | `MODEL_ANSWER_TEMPERATURE` | `gemini-3.8-flash`      | High volume, latency-sensitive, must stay faithful to sources.     |
+| `rewrite`    | answer graph: follow-up → standalone question | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | D7: a cheap rewrite step, only when there is history.              |
+| `grade`      | answer graph: relevance of all chunks         | `MODEL_ANSWER`     | `MODEL_ANSWER_TEMPERATURE` | `gemini-3.8-flash`      | Decides decline vs answer; on the latency path of every question.  |
+| `verify`     | answer graph: LLM judge after quote check     | `MODEL_ANSWER`     | `MODEL_ANSWER_TEMPERATURE` | `gemini-3.8-flash`      | Runs on every answer; the deterministic quote check does the rest. |
+| `normalize`  | change graph: structured change, corrections  | `MODEL_DRAFT`      | `MODEL_DRAFT_TEMPERATURE`  | `gemini-4-hydrogen`     | Once per change; its output steers every later step.               |
+| `screen`     | change graph: per candidate article           | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | Runs per article per change: dominates cost at 1,000 articles.     |
+| `plan`       | change graph: create / update / archive plan  | `MODEL_DRAFT`      | `MODEL_DRAFT_TEMPERATURE`  | `gemini-4-hydrogen`     | Low volume, quality matters most.                                  |
+| `draft`      | change graph: targeted edits / new article    | `MODEL_DRAFT`      | `MODEL_DRAFT_TEMPERATURE`  | `gemini-4-hydrogen`     | Low volume, quality matters most.                                  |
+| `compliance` | change graph: does a draft break a lesson?    | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | D10: a flash-lite judge.                                           |
+| `lesson`     | learning loop: feedback → one general rule    | `MODEL_DRAFT`      | `MODEL_DRAFT_TEMPERATURE`  | `gemini-4-hydrogen`     | Generalizing feedback well is the hard part of the loop.           |
+| `judge`      | eval: answer facts / proposal quality         | `MODEL_JUDGE`      | `MODEL_JUDGE_TEMPERATURE`  | `gemini-4-hydrogen`     | A judge should be at least as strong as what it judges.            |
+| embeddings   | indexing, retrieval, lessons                  | `MODEL_EMBEDDINGS` | —                          | `gemini-embedding-001`  | 768 dims, separate `RETRIEVAL_QUERY` / `RETRIEVAL_DOCUMENT`.       |
 
 ## Behaviour
 
@@ -24,7 +25,9 @@ env change; switching provider is a new branch in `createModelProvider`.
   `configured` is `false` and `chat()` / `embeddings()` throw `LlmNotConfiguredError` (API: 503
   `LLM_NOT_CONFIGURED`). Degraded paths check `configured` first: keyword-only retrieval, null
   embeddings, changes stored as `waiting_for_ai`.
-- **Temperature 0** on every chat model.
+- **Temperature: provider default (C11).** Each chat model uses the optional temperature next to its
+  model variable (table above). Unset = no temperature is passed, so the provider default applies
+  (Google recommends the default for Gemini 3+).
 - **Retries:** LangChain's built-in `AsyncCaller` (p-retry, exponential backoff 1 s, 2 s, 4 s, 8 s with
   random jitter ×[1, 2), 4 retries). We only replace its failure classifier (`retry.ts`): 429 and 5xx
   and network errors retry, honouring Gemini's "retry in Ns" hint (up to 60 s); other 4xx fail fast.

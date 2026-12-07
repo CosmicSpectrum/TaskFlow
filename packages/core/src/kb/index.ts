@@ -45,7 +45,8 @@ const OWNER = 'B1 (core/kb)' as const;
 /**
  * GET /api/articles. Current version of every article (active and archived), filtered by `category`
  * and `status` (the current version's), `q` = keyword search over title + body (full-text, works
- * without an LLM key), paginated, ordered by id.
+ * without an LLM key), paginated, ordered by id. `pendingProposals` = count of the article's proposals
+ * with status `pending`, derived at read time (C12).
  * Specs: runtime.feature "The library loads the seeded articles".
  */
 export function listArticles(
@@ -55,7 +56,7 @@ export function listArticles(
   throw new NotImplementedError('kb.listArticles', OWNER);
 }
 
-/** GET /api/articles/:id. Throws `NotFoundError('article')`. */
+/** GET /api/articles/:id (incl. `pendingProposals`, as in `listArticles`). Throws `NotFoundError('article')`. */
 export function getArticle(_deps: CoreDeps, _articleId: string): Promise<ArticleDetail> {
   throw new NotImplementedError('kb.getArticle', OWNER);
 }

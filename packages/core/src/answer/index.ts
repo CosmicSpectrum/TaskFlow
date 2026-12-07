@@ -17,8 +17,8 @@ const OWNER = 'B2 (core/answer)' as const;
  * POST /api/ask. Throws `LlmNotConfiguredError` before any work when no key is set, and
  * `NotFoundError('conversation')` for an unknown `conversationId`. The server owns history: it loads
  * the last turns from `questions`, never from the client. Off-topic / injection → declined with
- * `off_topic` / `injection` (logged, not a gap, C9). Citations carry `updatedSince` (false for a new
- * answer).
+ * `off_topic` / `injection` (logged, not a gap, C9). Citations carry the cited version's `versionNo`
+ * and `versionCreatedAt` (stored, C12) and `updatedSince` (false for a new answer).
  * Specs: answering.feature (all `@deterministic` scenarios), follow-ups.feature (all `@deterministic`
  * scenarios), runtime.feature "Asking a question says clearly that no model is configured".
  */

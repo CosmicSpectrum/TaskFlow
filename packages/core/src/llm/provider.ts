@@ -5,7 +5,12 @@ import { ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings } from '@langchain
 
 import { LlmNotConfiguredError } from '../errors.ts';
 import { LLM_MAX_RETRIES, onFailedLlmAttempt } from './retry.ts';
-import { type LlmTask, modelForTask } from './tasks.ts';
+import {
+  type LlmTask,
+  type TemperatureConfigKey,
+  modelForTask,
+  temperatureForTask,
+} from './tasks.ts';
 
 /**
  * Embeddings are asymmetric (D4): documents (chunks, lessons) and search queries use different
@@ -25,7 +30,7 @@ export interface ModelProvider {
   /** True when a provider API key is set: AI features are available. */
   readonly configured: boolean;
   /**
-   * Chat model for a task: temperature 0, retries with exponential backoff + jitter on 429/5xx. Use
+   * Chat model for a task: the task's configured temperature (unset = provider default, C11), retries with exponential backoff + jitter on 429/5xx. Use
    * `.withStructuredOutput(zodSchema)` for structured output. Pass a `TraceRecorder` step's
    * `config` to `invoke` so token usage lands in the trace.
    * @throws LlmNotConfiguredError when `configured` is false.
@@ -54,6 +59,7 @@ type ModelConfig = Pick<
   | 'MODEL_SCREEN'
   | 'MODEL_DRAFT'
   | 'MODEL_JUDGE'
+  | TemperatureConfigKey
   | 'MODEL_EMBEDDINGS'
   | 'EMBEDDING_DIMENSIONS'
 >;
@@ -85,10 +91,12 @@ export function createModelProvider(config: ModelConfig): ModelProvider {
       if (!configured || apiKey === undefined) throw new LlmNotConfiguredError(task);
       let model = chats.get(task);
       if (!model) {
+        const temperature = temperatureForTask(config, task);
         model = new ChatGoogleGenerativeAI({
           model: modelForTask(config, task),
           apiKey,
-          temperature: 0,
+          // Unset → omitted, so the provider default applies (C11).
+          ...(temperature === undefined ? {} : { temperature }),
           maxRetries: LLM_MAX_RETRIES,
           onFailedAttempt: onFailedLlmAttempt,
         });

@@ -1,4 +1,5 @@
 import { parseConfig } from '@kb/shared';
+import type { ChatGoogleGenerativeAI } from '@langchain/google-genai';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -10,6 +11,8 @@ import {
   modelForTask,
   onFailedLlmAttempt,
   parseRetryDelayMs,
+  temperatureForTask,
+  type LlmTask,
 } from '../../src/llm/index.ts';
 import { TraceRecorder } from '../../src/trace/index.ts';
 import {
@@ -49,6 +52,38 @@ describe('model factory', () => {
     const chat = provider.chat('draft');
     expect(provider.chat('draft')).toBe(chat);
     expect(provider.embeddings('query')).not.toBe(provider.embeddings('document'));
+  });
+
+  it('passes no temperature when unset, so the provider default applies (C11)', () => {
+    const provider = createModelProvider(parseConfig({ GOOGLE_API_KEY: 'test-key-not-real' }));
+    for (const task of LLM_TASKS) {
+      expect((provider.chat(task) as ChatGoogleGenerativeAI).temperature).toBeUndefined();
+    }
+  });
+
+  it("passes each task its model variable's temperature when set (C11)", () => {
+    const config = parseConfig({
+      GOOGLE_API_KEY: 'test-key-not-real',
+      MODEL_SCREEN_TEMPERATURE: '0.2',
+      MODEL_DRAFT_TEMPERATURE: '1.5',
+    });
+    expect(temperatureForTask(config, 'rewrite')).toBe(0.2);
+    expect(temperatureForTask(config, 'answer')).toBeUndefined();
+    const provider = createModelProvider(config);
+    const temperature = (task: LlmTask) =>
+      (provider.chat(task) as ChatGoogleGenerativeAI).temperature;
+    expect(temperature('screen')).toBe(0.2);
+    expect(temperature('compliance')).toBe(0.2);
+    expect(temperature('draft')).toBe(1.5);
+    expect(temperature('lesson')).toBe(1.5);
+    expect(temperature('answer')).toBeUndefined();
+    expect(temperature('judge')).toBeUndefined();
+  });
+
+  it('rejects a temperature outside 0–2', () => {
+    expect(() => parseConfig({ MODEL_ANSWER_TEMPERATURE: '2.5' })).toThrow(
+      /MODEL_ANSWER_TEMPERATURE/,
+    );
   });
 });
 

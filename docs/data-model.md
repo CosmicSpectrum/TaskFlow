@@ -115,7 +115,7 @@ erDiagram
     enum outcome "answered | partial | declined"
     enum decline_reason "not_covered | verification_failed | off_topic | injection"
     text missing_part "partial answers"
-    jsonb citations "n, articleId, versionId, title, url, quote"
+    jsonb citations "n, articleId, versionId, versionNo, versionCreatedAt, title, url, quote"
     jsonb trace
   }
   FEED_CURSORS {

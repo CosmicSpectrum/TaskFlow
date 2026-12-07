@@ -14,8 +14,10 @@ export {
   LLM_TASKS,
   TASK_MODEL_KEY,
   modelForTask,
+  temperatureForTask,
   type LlmTask,
   type ModelConfigKey,
+  type TemperatureConfigKey,
 } from './tasks.ts';
 export { CHARS_PER_TOKEN, estimateTokens } from './tokens.ts';
 export { UsageCollector, type TokenUsage } from './usage.ts';

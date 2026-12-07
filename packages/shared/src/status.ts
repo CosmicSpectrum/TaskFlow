@@ -6,6 +6,8 @@ export const SystemStatusSchema = z.object({
   llmConfigured: z.boolean(),
   /** Current chunks still waiting for an embedding (keyword-searchable meanwhile, C1). */
   embeddingsPending: z.number().int().min(0),
+  /** Product changes with status `processing` (header "agent working" indicator, C12). */
+  changesProcessing: z.number().int().min(0),
   /** Application version. */
   version: z.string(),
 });
