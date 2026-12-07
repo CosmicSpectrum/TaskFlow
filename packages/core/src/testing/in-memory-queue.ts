@@ -60,42 +60,39 @@ export class InMemoryJobQueue implements JobQueue {
     this.#failNext = error;
   }
 
-  enqueue<N extends JobName>(
+  // eslint-disable-next-line @typescript-eslint/require-await -- async: errors reject, as with pg-boss
+  async enqueue<N extends JobName>(
     job: N,
     payload: JobPayload<N>,
     options: EnqueueOptions = {},
   ): Promise<string | null> {
-    try {
-      const parsed = parseJobPayload(job, payload);
-      if (this.#failNext) {
-        const error = this.#failNext;
-        this.#failNext = null;
-        throw error;
-      }
-      const singletonKey = options.singletonKey ?? defaultSingletonKey(job, parsed);
-      const duplicate = this.jobs.some(
-        (j) =>
-          j.job === job &&
-          j.singletonKey === singletonKey &&
-          (j.state === 'queued' || j.state === 'active'),
-      );
-      if (duplicate) return Promise.resolve(null);
-      const id = randomUUID();
-      this.jobs.push({
-        id,
-        job,
-        payload: parsed,
-        singletonKey,
-        state: 'queued',
-        attempts: 0,
-        inTransaction: options.executor !== undefined,
-        startAfter: options.startAfter ?? null,
-        error: null,
-      });
-      return Promise.resolve(id);
-    } catch (error) {
-      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    const parsed = parseJobPayload(job, payload);
+    if (this.#failNext) {
+      const error = this.#failNext;
+      this.#failNext = null;
+      throw error;
     }
+    const singletonKey = options.singletonKey ?? defaultSingletonKey(job, parsed);
+    const duplicate = this.jobs.some(
+      (j) =>
+        j.job === job &&
+        j.singletonKey === singletonKey &&
+        (j.state === 'queued' || j.state === 'active'),
+    );
+    if (duplicate) return null;
+    const id = randomUUID();
+    this.jobs.push({
+      id,
+      job,
+      payload: parsed,
+      singletonKey,
+      state: 'queued',
+      attempts: 0,
+      inTransaction: options.executor !== undefined,
+      startAfter: options.startAfter ?? null,
+      error: null,
+    });
+    return id;
   }
 
   work<N extends JobName>(job: N, handler: JobHandler<N>, _options?: WorkOptions): Promise<void> {

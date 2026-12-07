@@ -1,9 +1,15 @@
 import { readFileSync } from 'node:fs';
 
-import { indexing, isLlmConfigured } from '@kb/core';
+import { indexing } from '@kb/core';
 import { type Db, productChanges } from '@kb/db';
 import { eq } from '@kb/db/orm';
-import { type Config, type HealthResponse, type SystemStatus, errorEnvelope } from '@kb/shared';
+import {
+  type Config,
+  type HealthResponse,
+  type SystemStatus,
+  errorEnvelope,
+  isLlmConfigured,
+} from '@kb/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
 
 /** Application version: the api package version (`package.json` sits one level above src/ and dist/). */

@@ -36,12 +36,7 @@ export {
   type Builder,
   type EntityKind,
 } from './errors.ts';
-export {
-  createModelProvider,
-  isLlmConfigured,
-  type LlmTask,
-  type ModelProvider,
-} from './llm/index.ts';
+export { createModelProvider, type LlmTask, type ModelProvider } from './llm/index.ts';
 export {
   JOBS,
   type EnqueueOptions,
@@ -52,5 +47,3 @@ export {
 } from './queue/index.ts';
 export { HybridRetriever, searchArticles, searchChunks } from './retrieval/index.ts';
 export { TraceRecorder } from './trace/index.ts';
-
-export const PACKAGE_NAME = '@kb/core';

@@ -24,5 +24,3 @@ export {
   type SeedArticle,
   type SeedResult,
 } from './seed.ts';
-
-export const PACKAGE_NAME = '@kb/db';

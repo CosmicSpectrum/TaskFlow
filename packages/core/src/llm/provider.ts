@@ -48,9 +48,6 @@ export interface ModelProvider {
   readonly embeddingModelName: string;
 }
 
-/** Re-exported for convenience: true when the configured provider has an API key. */
-export { isLlmConfigured };
-
 type ModelConfig = Pick<
   Config,
   | 'LLM_PROVIDER'

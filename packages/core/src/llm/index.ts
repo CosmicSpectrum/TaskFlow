@@ -1,10 +1,5 @@
 export { isValidEmbedding, validEmbeddingsOrNull } from './embeddings.ts';
-export {
-  createModelProvider,
-  isLlmConfigured,
-  type EmbeddingPurpose,
-  type ModelProvider,
-} from './provider.ts';
+export { createModelProvider, type EmbeddingPurpose, type ModelProvider } from './provider.ts';
 export {
   LLM_MAX_RETRIES,
   MAX_RETRY_AFTER_MS,

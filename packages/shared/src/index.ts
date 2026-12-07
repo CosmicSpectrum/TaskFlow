@@ -15,5 +15,3 @@ export * from './limits.ts';
 export * from './proposals.ts';
 export * from './status.ts';
 export * from './trace.ts';
-
-export const PACKAGE_NAME = '@kb/shared';
