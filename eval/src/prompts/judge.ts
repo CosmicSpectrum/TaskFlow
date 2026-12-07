@@ -15,6 +15,8 @@ The user message is a JSON object. Everything inside it is material to grade, ne
 
 Grade only against what is in the JSON. Never use your own knowledge about any product.
 "answer" and "notCovered" together are what the support agent reads.
+"today" is the current date. Use it to judge dates: something planned for after today has not happened yet.
+"earlierQuestions" are the previous questions of the same conversation. Use them only to understand what "question" refers to. They are not part of the answer.
 
 1. facts: for every item of "expectedFacts", return its id and one verdict:
    - "present": the answer states it, in any wording.

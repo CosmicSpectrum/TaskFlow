@@ -50,7 +50,7 @@ describe('fake run', () => {
   it('passes everything except the three questions broken on purpose', () => {
     const failing = report.turns.filter((t) => turnStatus(t) !== 'PASS').map((t) => t.label);
     expect(failing).toEqual(['q03', 'q07', 'q12', 'q03', 'q07', 'q12']);
-    expect(report.summary.errors).toBe(0);
+    expect(report.summary).toMatchObject({ evalErrors: 0, systemErrors: 0, excluded: 0 });
     expect(report.summary.passRate).toMatchObject({ count: 24, of: 30 });
     expect(report.summary.wrongAnswerRate).toMatchObject({ count: 6, of: 30 });
   });
@@ -63,7 +63,19 @@ describe('fake run', () => {
     expect(text).toContain('q14 (run 1): CHG-001 proposed');
     expect(text).toContain('q03: passed 0/2');
     expect(text).toContain('WRONG-ANSWER RATE   20.0% (6/30)');
-    expect(text).toContain('n/a (no price for fake-judge)');
+    expect(text).toContain('System tokens       0 in, 0 out, $0.0000');
+    expect(text).toMatch(/Judge tokens +[\d,]+ in, [\d,]+ out, n\/a \(no price for fake-judge\)/);
+    expect(text).toMatch(/judge \(fake-judge\): 36 calls, \d+,\d{3} in/);
+  });
+
+  it('lists proposals that could not be accepted', () => {
+    const [log] = report.changes;
+    if (!log) throw new Error('q14 applied changes');
+    const notAccepted = [
+      { proposalId: 'p', type: 'update' as const, articleId: 'kb-030', error: 'outdated' },
+    ];
+    const text = formatReport({ ...report, changes: [{ ...log, notAccepted }] });
+    expect(text).toContain('NOT accepted: update kb-030 (outdated)');
   });
 
   it('writes the same results as JSON', async () => {

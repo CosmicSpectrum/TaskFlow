@@ -1,9 +1,9 @@
-/** Counts the tokens of every chat call (system under test and judge) and prices them. */
+/** Counts the tokens of every chat call per task and prices them. */
 import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { UsageMetadata } from '@langchain/core/messages';
 import type { ChatGeneration, LLMResult } from '@langchain/core/outputs';
-import type { ModelProvider } from '@kb/core';
+import type { LlmTask, ModelProvider } from '@kb/core';
 
 /**
  * USD per 1M tokens, paid tier, Standard. From Google's Gemini API pricing page, read 2026-12-07.
@@ -15,7 +15,9 @@ export const PRICES_PER_MILLION: Record<string, { input: number; output: number 
   'gemini-4-hydrogen': { input: 1.5, output: 7.5 },
 };
 
-export interface ModelUsage {
+export interface TaskUsage {
+  /** `judge` is the eval's own; every other task belongs to the system under test. */
+  task: LlmTask;
   model: string;
   calls: number;
   inputTokens: number;
@@ -26,9 +28,9 @@ export interface ModelUsage {
 class TokenCounter extends BaseCallbackHandler {
   name = 'kb_eval_tokens';
   override awaitHandlers = true;
-  readonly usage: ModelUsage;
+  readonly usage: TaskUsage;
 
-  constructor(usage: ModelUsage) {
+  constructor(usage: TaskUsage) {
     super();
     this.usage = usage;
   }
@@ -50,13 +52,14 @@ class TokenCounter extends BaseCallbackHandler {
 /** Wraps a provider so that every chat model it hands out reports its tokens here. */
 export function meterModels(models: ModelProvider): {
   models: ModelProvider;
-  usage: () => ModelUsage[];
+  usage: () => TaskUsage[];
 } {
-  const byModel = new Map<string, ModelUsage>();
+  const byTask: TaskUsage[] = [];
+  // The provider hands out one instance per task, so each instance gets one counter.
   const metered = new WeakSet<BaseChatModel>();
 
   return {
-    usage: () => [...byModel.values()].filter((u) => u.calls > 0),
+    usage: () => byTask.filter((u) => u.calls > 0),
     models: {
       get configured() {
         return models.configured;
@@ -68,14 +71,9 @@ export function meterModels(models: ModelProvider): {
         const chat = models.chat(task);
         if (!metered.has(chat)) {
           metered.add(chat);
-          const name = models.modelName(task);
-          const usage = byModel.get(name) ?? {
-            model: name,
-            calls: 0,
-            inputTokens: 0,
-            outputTokens: 0,
-          };
-          byModel.set(name, usage);
+          const model = models.modelName(task);
+          const usage = { task, model, calls: 0, inputTokens: 0, outputTokens: 0 };
+          byTask.push(usage);
           chat.callbacks = [new TokenCounter(usage)];
         }
         return chat;
@@ -90,7 +88,7 @@ export interface Cost {
   unpriced: string[];
 }
 
-export function estimateCost(usage: readonly ModelUsage[]): Cost {
+export function estimateCost(usage: readonly TaskUsage[]): Cost {
   let usd = 0;
   const unpriced: string[] = [];
   for (const { model, inputTokens, outputTokens } of usage) {
@@ -98,5 +96,5 @@ export function estimateCost(usage: readonly ModelUsage[]): Cost {
     if (!price) unpriced.push(model);
     else usd += (inputTokens * price.input + outputTokens * price.output) / 1_000_000;
   }
-  return { usd: unpriced.length > 0 ? null : usd, unpriced };
+  return { usd: unpriced.length > 0 ? null : usd, unpriced: [...new Set(unpriced)] };
 }

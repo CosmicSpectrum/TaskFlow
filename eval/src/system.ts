@@ -1,6 +1,6 @@
 /**
  * What the runner needs from the system under test. Two implementations: `core-system.ts` (the real
- * `@kb/core` on a Postgres database) and `fake-system.ts` (`--fake`).
+ * `@kb/core` on a Postgres database) and `fake.ts` (`--fake`).
  */
 import type { AskResponse, ProposalType } from '@kb/shared';
 
@@ -11,6 +11,12 @@ export interface CitedVersion {
   bodyMd: string;
 }
 
+export interface PendingProposal {
+  proposalId: string;
+  type: ProposalType;
+  articleId: string | null;
+}
+
 export interface AppliedChanges {
   changes: {
     changeId: string;
@@ -18,7 +24,9 @@ export interface AppliedChanges {
     proposals: number;
     droppedDrafts: string[];
   }[];
-  accepted: { proposalId: string; type: ProposalType; articleId: string | null }[];
+  accepted: PendingProposal[];
+  /** Pending proposals whose accept threw, e.g. an outdated one. */
+  notAccepted: (PendingProposal & { error: string })[];
 }
 
 /** One isolated knowledge base. */

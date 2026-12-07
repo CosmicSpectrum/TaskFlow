@@ -146,8 +146,8 @@ async function main(): Promise<number> {
   );
   console.log(`\n${formatReport(report)}`);
   console.log(`\nJSON report: ${await writeJsonReport(report)}`);
-  // Failing questions are a result; questions that could not run are a failure of the eval.
-  return report.summary.errors === 0 ? 0 : 1;
+  // Failing questions are a result, crashes included; an answer left unjudged is a failed eval.
+  return report.summary.evalErrors === 0 ? 0 : 1;
 }
 
 try {

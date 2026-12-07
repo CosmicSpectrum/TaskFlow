@@ -47,15 +47,20 @@ export interface QuestionStability {
   caseId: string;
   runs: number;
   passed: number;
-  errors: number;
-  /** Passed in some runs and not in others. */
+  /** Runs the eval could not judge. */
+  excluded: number;
+  /** Passed in some runs and failed in others. */
   flaky: boolean;
 }
 
 export interface Summary {
-  /** Questions × runs that could be evaluated, and those that could not. */
+  /** Questions × runs counted in the rates, and those left out because the eval could not judge. */
   evaluated: number;
-  errors: number;
+  excluded: number;
+  /** Answers the system failed to produce. They are failures and stay in the rates. */
+  systemErrors: number;
+  /** Answers the judge or the harness failed on. */
+  evalErrors: number;
   passRate: Rate;
   wrongAnswerRate: Rate;
   /** Of the declines the system made, how many were expected. */
@@ -78,10 +83,11 @@ function questionRuns(turns: TurnResult[]): TurnResult[][] {
   return [...groups.values()];
 }
 
+/** A known failure decides the question even if another of its turns could not be judged. */
 function questionStatus(turns: TurnResult[]): Status {
   const statuses = turns.map(turnStatus);
-  if (statuses.includes('ERROR')) return 'ERROR';
-  return statuses.includes('FAIL') ? 'FAIL' : 'PASS';
+  if (statuses.includes('FAIL')) return 'FAIL';
+  return statuses.includes('ERROR') ? 'ERROR' : 'PASS';
 }
 
 export const CITATION_CHECKS: ReadonlySet<CheckName> = new Set([
@@ -94,12 +100,15 @@ export function summarize(turns: TurnResult[]): Summary {
   const runs = questionRuns(turns);
   const evaluated = runs.filter((r) => questionStatus(r) !== 'ERROR');
   const done = turns.filter((t) => t.error === null);
+  const answered = done.filter((t) => t.answer !== null);
 
   const declined = done.filter((t) => t.answer?.outcome === 'declined');
   const shouldDecline = done.filter((t) => t.expect.outcome === 'declined');
   const correctDeclines = declined.filter((t) => t.expect.outcome === 'declined').length;
   const shouldCite = done.filter((t) => t.expect.mustCite.length > 0);
-  const citedWell = shouldCite.filter((t) => !t.failures.some((f) => CITATION_CHECKS.has(f.check)));
+  const citedWell = shouldCite.filter(
+    (t) => t.answer !== null && !t.failures.some((f) => CITATION_CHECKS.has(f.check)),
+  );
 
   const stability = [...new Set(turns.map((t) => t.caseId))].map((caseId) => {
     const statuses = runs.filter((r) => r[0]?.caseId === caseId).map(questionStatus);
@@ -108,21 +117,25 @@ export function summarize(turns: TurnResult[]): Summary {
       caseId,
       runs: statuses.length,
       passed,
-      errors: statuses.filter((s) => s === 'ERROR').length,
-      flaky: passed > 0 && passed < statuses.length,
+      excluded: statuses.filter((s) => s === 'ERROR').length,
+      flaky: passed > 0 && statuses.includes('FAIL'),
     };
   });
 
   return {
     evaluated: evaluated.length,
-    errors: runs.length - evaluated.length,
+    excluded: runs.length - evaluated.length,
+    systemErrors: turns.filter((t) => t.failures.some((f) => f.check === 'system_error')).length,
+    evalErrors: turns.filter((t) => t.error !== null).length,
     passRate: rate(evaluated.filter((r) => questionStatus(r) === 'PASS').length, evaluated.length),
     wrongAnswerRate: rate(evaluated.filter((r) => r.some(isWrongAnswer)).length, evaluated.length),
     declinePrecision: rate(correctDeclines, declined.length),
     declineRecall: rate(correctDeclines, shouldDecline.length),
     citationAccuracy: rate(citedWell.length, shouldCite.length),
     averageLatencyMs:
-      done.length === 0 ? null : done.reduce((sum, t) => sum + t.latencyMs, 0) / done.length,
+      answered.length === 0
+        ? null
+        : answered.reduce((sum, t) => sum + t.latencyMs, 0) / answered.length,
     stability,
   };
 }

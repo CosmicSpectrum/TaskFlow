@@ -72,6 +72,23 @@ describe('judge', () => {
     expect(judgeFailures(judgement).map((f) => f.check)).toEqual([check]);
   });
 
+  it('says so when the judge gave no evidence, instead of an empty quote', async () => {
+    const facts = [{ id: 1, verdict: 'contradicted' as const, evidence: '' }];
+    const forbiddenClaims = [{ id: 1, asserted: true, evidence: '' }];
+    const judgement = await run(verdict({ facts, forbiddenClaims }));
+    expect(judgeFailures(judgement).map((f) => f.detail)).toEqual([
+      'Standard: 250 actions per month (judge gave no evidence)',
+      'Standard: 1,000 actions per month (judge gave no evidence)',
+    ]);
+  });
+
+  it('tells the judge what today and the earlier questions are for', async () => {
+    const { judge, model } = judgeWith(verdict());
+    await judge(request());
+    expect(model.calls[0]?.[0]?.text).toMatch(/"today" is the current date/);
+    expect(model.calls[0]?.[0]?.text).toMatch(/"earlierQuestions" are the previous questions/);
+  });
+
   it('fails an asserted forbidden claim', async () => {
     const forbiddenClaims = [{ id: 1, asserted: true, evidence: SENTENCE }];
     const judgement = await run(verdict({ forbiddenClaims }));

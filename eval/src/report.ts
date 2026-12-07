@@ -5,21 +5,22 @@ import { fileURLToPath } from 'node:url';
 
 import type { ChangeLog, RunResult, TurnResult } from './runner.ts';
 import { CITATION_CHECKS, type Rate, type Summary, summarize, turnStatus } from './score.ts';
-import { type Cost, type ModelUsage, estimateCost } from './usage.ts';
+import { type Cost, type TaskUsage, estimateCost } from './usage.ts';
 
 export const RESULTS_DIR = fileURLToPath(new URL('../results', import.meta.url));
 
 export interface EvalReport {
   mode: 'real' | 'fake';
   startedAt: string;
-  /** The date the system and the judge are told it is. */
+  /** The date the change graph and the judge are told it is. */
   today: string;
   repeat: number;
   concurrency: number;
   models: Record<string, string>;
   summary: Summary;
-  usage: ModelUsage[];
-  cost: Cost;
+  usage: TaskUsage[];
+  /** The system under test and the judge are priced apart. */
+  cost: { system: Cost; judge: Cost; total: Cost };
   changes: ChangeLog[];
   turns: TurnResult[];
 }
@@ -27,13 +28,17 @@ export interface EvalReport {
 export function buildReport(
   meta: Pick<EvalReport, 'mode' | 'startedAt' | 'today' | 'repeat' | 'concurrency' | 'models'>,
   result: RunResult,
-  usage: ModelUsage[],
+  usage: TaskUsage[],
 ): EvalReport {
   return {
     ...meta,
     summary: summarize(result.turns),
     usage,
-    cost: estimateCost(usage),
+    cost: {
+      system: estimateCost(usage.filter((u) => u.task !== 'judge')),
+      judge: estimateCost(usage.filter((u) => u.task === 'judge')),
+      total: estimateCost(usage),
+    },
     changes: result.changes,
     turns: result.turns,
   };
@@ -113,10 +118,13 @@ function details(report: EvalReport): string[] {
   const lines: string[] = [];
   for (const turn of report.turns) {
     const name = report.repeat > 1 ? `${turn.label} (run ${turn.run})` : turn.label;
-    if (turn.error !== null) lines.push(`${name}  ERROR: ${turn.error}`);
+    if (turn.error !== null) lines.push(`${name}  ERROR (not judged) ${turn.error}`);
     for (const f of turn.failures) lines.push(`${name}  ${f.check}: ${f.detail}`);
     for (const evidence of turn.judgement?.unverifiedEvidence ?? []) {
-      lines.push(`${name}  check by hand: judge evidence is not in the answer: "${evidence}"`);
+      const problem = evidence
+        ? `judge evidence is not in the answer: "${evidence}"`
+        : 'judge gave no evidence';
+      lines.push(`${name}  check by hand: ${problem}`);
     }
   }
   return lines;
@@ -131,15 +139,38 @@ function changeLines(report: EvalReport): string[] {
       })
       .join(', ');
     const accepted = log.accepted.map((p) => `${p.type} ${p.articleId ?? 'new'}`).join(', ');
+    const failed = log.notAccepted
+      .map((p) => `${p.type} ${p.articleId ?? 'new'} (${p.error})`)
+      .join(', ');
     const run = report.repeat > 1 ? ` (run ${log.run})` : '';
-    return `${log.caseId}${run}: ${processed}; accepted: ${accepted || 'nothing'}`;
+    const line = `${log.caseId}${run}: ${processed}; accepted: ${accepted || 'nothing'}`;
+    return failed ? `${line}; NOT accepted: ${failed}` : line;
   });
 }
 
-function summaryLines({ summary, usage, cost }: EvalReport): string[] {
-  const row = (name: string, value: string) => `${name.padEnd(20)}${value}`;
+const count = (n: number) => n.toLocaleString('en-US');
+
+const dollars = (cost: Cost) =>
+  cost.usd === null ? `n/a (no price for ${cost.unpriced.join(', ')})` : `$${cost.usd.toFixed(4)}`;
+
+const row = (name: string, value: string) => `${name.padEnd(20)}${value}`;
+
+/** One total line, then one line per task. */
+function tokenLines(title: string, usage: TaskUsage[], cost: Cost): string[] {
   const total = (key: 'inputTokens' | 'outputTokens') =>
-    usage.reduce((sum, u) => sum + u[key], 0).toLocaleString('en-US');
+    count(usage.reduce((sum, u) => sum + u[key], 0));
+  return [
+    row(title, `${total('inputTokens')} in, ${total('outputTokens')} out, ${dollars(cost)}`),
+    ...usage.map(
+      (u) =>
+        `  ${u.task} (${u.model}): ${count(u.calls)} calls, ${count(u.inputTokens)} in, ${count(u.outputTokens)} out`,
+    ),
+  ];
+}
+
+function summaryLines({ summary, usage, cost }: EvalReport): string[] {
+  const system = usage.filter((u) => u.task !== 'judge');
+  const judge = usage.filter((u) => u.task === 'judge');
   return [
     row('WRONG-ANSWER RATE', percent(summary.wrongAnswerRate)),
     row('Pass rate', percent(summary.passRate)),
@@ -150,17 +181,16 @@ function summaryLines({ summary, usage, cost }: EvalReport): string[] {
       'Average latency',
       summary.averageLatencyMs === null ? 'n/a' : seconds(summary.averageLatencyMs),
     ),
-    row('Tokens', `${total('inputTokens')} in, ${total('outputTokens')} out`),
-    ...usage.map((u) =>
-      row(`  ${u.model}`, `${u.calls} calls, ${u.inputTokens} in, ${u.outputTokens} out`),
-    ),
+    ...tokenLines('System tokens', system, cost.system),
+    ...tokenLines('Judge tokens', judge, cost.judge),
+    row('Estimated cost', `${dollars(cost.total)}; chat calls only, embeddings not counted`),
+    row('System errors', `${summary.systemErrors} (counted as failures)`),
     row(
-      'Estimated cost',
-      cost.usd === null
-        ? `n/a (no price for ${cost.unpriced.join(', ')})`
-        : `$${cost.usd.toFixed(4)} (chat calls only, embeddings not counted)`,
+      'Eval errors',
+      summary.evalErrors === 0
+        ? '0'
+        : `${summary.evalErrors} judge or harness; questions left out of the rates: ${summary.excluded}`,
     ),
-    row('Errors', summary.errors === 0 ? '0' : `${summary.errors} (not counted in the rates)`),
   ];
 }
 
@@ -182,8 +212,8 @@ export function formatReport(report: EvalReport): string {
     add(
       'Stability',
       report.summary.stability.map((s) => {
-        const errors = s.errors > 0 ? `, ${s.errors} errors` : '';
-        return `${s.caseId}: passed ${s.passed}/${s.runs}${errors}${s.flaky ? '  FLAKY' : ''}`;
+        const excluded = s.excluded > 0 ? `, ${s.excluded} not judged` : '';
+        return `${s.caseId}: passed ${s.passed}/${s.runs}${excluded}${s.flaky ? '  FLAKY' : ''}`;
       }),
     );
   }

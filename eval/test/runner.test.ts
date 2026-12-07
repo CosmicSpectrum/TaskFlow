@@ -27,7 +27,7 @@ const passingJudge: Judge = () =>
   Promise.resolve({ facts: [], forbidden: [], unsupportedClaims: [], unverifiedEvidence: [] });
 
 /** Records what the runner does to each sandbox. */
-function recordingSystem(failing: { ask?: string; apply?: boolean } = {}) {
+function recordingSystem(failing: { ask?: string; apply?: boolean; read?: boolean } = {}) {
   const log: string[] = [];
   let conversations = 0;
   const system: EvalSystem = {
@@ -41,11 +41,12 @@ function recordingSystem(failing: { ask?: string; apply?: boolean } = {}) {
             answer({ conversationId: conversationId ?? `c${++conversations}` }),
           );
         },
-        getVersion: () => Promise.resolve(VERSION),
+        getVersion: () =>
+          failing.read ? Promise.reject(new Error('db is down')) : Promise.resolve(VERSION),
         applyChanges(ids) {
           log.push(`${name}: apply ${ids.join('+')}`);
           if (failing.apply) return Promise.reject(new Error('graph failed'));
-          return Promise.resolve({ changes: [], accepted: [] });
+          return Promise.resolve({ changes: [], accepted: [], notAccepted: [] });
         },
         close() {
           log.push(`close ${name}`);
@@ -115,24 +116,35 @@ describe('runEval', () => {
     expect(turns[0]?.failures.map((f) => f.check)).toEqual(['citations', 'fact_missing']);
   });
 
-  it('records a failing answer as an error and skips the rest of its conversation', async () => {
+  it('fails a turn the system crashes on, and the rest of its conversation', async () => {
     const { turns } = await run(recordingSystem({ ask: 'first' }).system, { cases: [followUp] });
-    expect(turns.map((t) => t.error)).toEqual(['model is down', 'the earlier turn got no answer']);
+    expect(turns.map((t) => t.error)).toEqual([null, null]);
+    expect(turns.map((t) => t.failures)).toEqual([
+      [{ check: 'system_error', detail: 'model is down' }],
+      [{ check: 'system_error', detail: 'not asked: the earlier turn got no answer' }],
+    ]);
   });
 
-  it('records a failing judge as an error', async () => {
+  it('fails the after question when the change cannot be applied, and closes', async () => {
+    const { system, log } = recordingSystem({ apply: true });
+    const { turns } = await run(system, { cases: [postChange] });
+    expect(turns[1]?.failures).toEqual([
+      { check: 'system_error', detail: 'applying CHG-001, CHG-004 failed: graph failed' },
+    ]);
+    expect(log.at(-1)).toBe('close q14');
+  });
+
+  it('records a failing judge as an error of the eval', async () => {
     const { turns } = await run(recordingSystem().system, {
       cases: [postChange],
       judge: () => Promise.reject(new Error('judge is down')),
     });
-    expect(turns.map((t) => t.error)).toEqual(['judge is down', 'judge is down']);
+    expect(turns.map((t) => t.error)).toEqual(['judge: judge is down', 'judge: judge is down']);
   });
 
-  it('records a failing change as an error of the after question and closes the sandbox', async () => {
-    const { system, log } = recordingSystem({ apply: true });
-    const { turns } = await run(system, { cases: [postChange] });
-    expect(turns[1]?.error).toBe('applying CHG-001, CHG-004 failed: graph failed');
-    expect(log.at(-1)).toBe('close q14');
+  it('records a failing read of a cited version as an error of the eval', async () => {
+    const { turns } = await run(recordingSystem({ read: true }).system, { cases: [followUp] });
+    expect(turns[0]?.error).toBe('harness: db is down');
   });
 
   it('repeats on a fresh database per post-change run and one shared seed', async () => {

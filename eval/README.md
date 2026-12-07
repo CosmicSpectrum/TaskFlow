@@ -23,8 +23,9 @@ pnpm eval       # needs GOOGLE_API_KEY in .env
 judge looks for the expected sentences. q03, q07 and q12 are broken on purpose so you can see what
 failures look like (expected: 12 of 15 pass).
 
-The command exits with 1 only when it could not do its job (no key, no database, or a question that
-errored). Failing questions are a result, not an error.
+The command exits with 1 only when it could not do its job (no key, no database, or an answer the
+judge or the harness failed on). Failing questions are a result, not an error, and that includes the
+system crashing.
 
 ## What a run does
 
@@ -32,11 +33,13 @@ errored). Failing questions are a result, not an error.
   start if it names the same database as `DATABASE_URL`. q14 and q15 change the knowledge base, so
   each gets its own fresh database next to it (`…_eval_q14`, `…_eval_q15`). They are left in place
   after the run for inspection. The other 13 share the untouched seed.
-- **Date.** The system and the judge are told it is **2026-12-07**, the date the expected answers
-  were written for (q15 depends on January 15, 2027 being in the future).
+- **Date.** The change graph and the judge are told it is **2026-12-07**, the date the expected
+  answers were written for (q15 depends on January 15, 2027 being in the future). The answer graph
+  does not use the date.
 - **q02** asks two turns in one conversation.
 - **q14, q15:** ask → submit the CSV changes one by one and run the change graph for each → accept
-  every pending proposal → re-index → ask again in a new conversation.
+  every pending proposal → re-index → ask again in a new conversation. A proposal that cannot be
+  accepted (for example an outdated one) is listed in the report and the run goes on.
 
 ## How an answer is judged
 
@@ -70,25 +73,32 @@ change the result. A judge reply that skips a fact or claim is an error, never a
 
 ### Layer 3: scoring
 
-Each turn is `PASS`, `FAIL` (with the failed checks) or `ERROR` (the system or the judge threw).
-Errors are listed and left out of the rates.
+Each turn is `PASS`, `FAIL` (with the failed checks) or `ERROR`.
+
+- **The system threw** (answering, or applying a change): `FAIL` with `system_error`. It counts in
+  every rate. It is not a wrong answer, because the user was told nothing.
+- **The eval could not judge** (the judge or the harness threw): `ERROR`. Listed apart and left out
+  of the rates. A question with a failed turn stays failed even if another turn is `ERROR`.
 
 ## Reading the report
 
 The table has one row per turn: expected and actual outcome, cited articles (`BAD` when a citation
 check failed), facts present out of expected (and how many forbidden claims were asserted),
 faithfulness, latency of the answer (judging not included) and the result. Below it: one line per
-failed check, the proposals accepted for q14/q15, and the summary.
+failed check, the proposals accepted for q14/q15, and the summary. Tokens and cost are shown for the
+system and for the judge apart, per task.
 
-| Metric                | Meaning                                                                       |
-| --------------------- | ----------------------------------------------------------------------------- |
-| **Wrong-answer rate** | **headline.** Questions where the user was told something wrong (see below)   |
-| Pass rate             | questions where every check passed                                            |
-| Decline precision     | of the declines made, how many were expected                                  |
-| Decline recall        | of the expected declines, how many were made                                  |
-| Citation accuracy     | turns that should cite: required citations, verbatim quotes, current versions |
-| Average latency       | per answer                                                                    |
-| Tokens, cost          | every chat call, system and judge; thinking tokens counted as output          |
+| Metric                | Meaning                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| **Wrong-answer rate** | **headline.** Questions where the user was told something wrong (see below)        |
+| Pass rate             | questions where every check passed                                                 |
+| Decline precision     | of the declines made, how many were expected                                       |
+| Decline recall        | of the expected declines, how many were made                                       |
+| Citation accuracy     | turns that should cite: required citations, verbatim quotes, current versions      |
+| Average latency       | per answer                                                                         |
+| Tokens, cost          | every chat call, per task, system and judge apart; thinking tokens count as output |
+| System errors         | answers the system failed to produce (already counted as failures)                 |
+| Eval errors           | answers the judge or harness failed on, and the questions left out of the rates    |
 
 **A wrong answer** is: answering (fully or partly) a question that should be declined, or any of
 `fact_contradicted`, `forbidden_claim`, `forbidden_token`, `faithfulness`, `quotes`. Declining too

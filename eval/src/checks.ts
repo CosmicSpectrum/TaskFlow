@@ -5,6 +5,8 @@ import type { Expectation } from './questions.ts';
 import type { CitedVersion } from './system.ts';
 
 export type CheckName =
+  // the system threw instead of answering (runner.ts)
+  | 'system_error'
   // layer 1 (this file)
   | 'outcome'
   | 'decline_reason'
@@ -32,6 +34,7 @@ export function answerText(answer: Pick<AskResponse, 'answer' | 'missingPart'>):
 }
 
 /** D7: quotes are compared after normalizing whitespace, Markdown symbols and case. */
+// TODO(B2): once B2 merges, check quotes with `answer.quoteAppearsIn` so both normalize the same way.
 export function normalizeForQuote(text: string): string {
   return (
     text

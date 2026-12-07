@@ -61,16 +61,33 @@ describe('summarize', () => {
     turn({ caseId: 'q4', answer: declined(), failures: failed('outcome', 'citations') }),
     // Answered although it should decline.
     turn({ caseId: 'q5', expect: shouldDecline, answer: answer(), failures: failed('outcome') }),
-    // Could not run.
-    turn({ caseId: 'q6', answer: null, error: 'timeout', latencyMs: 0 }),
+    // The system crashed: a failure, not a wrong answer.
+    turn({ caseId: 'q6', answer: null, failures: failed('system_error'), latencyMs: 0 }),
+    // The judge failed: left out.
+    turn({ caseId: 'q7', error: 'judge: timeout', latencyMs: 9000 }),
   ];
   const summary = summarize(turns);
 
-  it('counts questions, leaving out the ones that could not run', () => {
-    expect(summary.evaluated).toBe(5);
-    expect(summary.errors).toBe(1);
-    expect(summary.passRate).toEqual({ count: 2, of: 5, value: 0.4 });
-    expect(summary.wrongAnswerRate).toEqual({ count: 2, of: 5, value: 0.4 });
+  it('counts questions, leaving out only the ones the eval could not judge', () => {
+    expect(summary.evaluated).toBe(6);
+    expect(summary.excluded).toBe(1);
+    expect(summary.passRate).toMatchObject({ count: 2, of: 6 });
+    expect(summary.wrongAnswerRate).toMatchObject({ count: 2, of: 6 });
+  });
+
+  it('reports system crashes and eval errors apart', () => {
+    expect(summary.systemErrors).toBe(1);
+    expect(summary.evalErrors).toBe(1);
+  });
+
+  it('keeps a failed question failed when another of its turns cannot be judged', () => {
+    const mixed = summarize([
+      turn({ label: 'q1.1', failures: failed('system_error'), answer: null }),
+      turn({ label: 'q1.2', error: 'judge: timeout' }),
+    ]);
+    expect(mixed.passRate).toMatchObject({ count: 0, of: 1 });
+    expect(mixed.excluded).toBe(0);
+    expect(mixed.evalErrors).toBe(1);
   });
 
   it('measures decline precision and recall', () => {
@@ -79,11 +96,11 @@ describe('summarize', () => {
   });
 
   it('measures citation accuracy over the turns that should cite', () => {
-    // q1, q2.1, q2.2, q4 should cite; q2.2 (quote) and q4 (no citation) did not do it well.
-    expect(summary.citationAccuracy).toMatchObject({ count: 2, of: 4 });
+    // q1, q2.1, q2.2, q4, q6 should cite; q2.2 (quote), q4 (none) and q6 (crash) did not do it well.
+    expect(summary.citationAccuracy).toMatchObject({ count: 2, of: 5 });
   });
 
-  it('averages the latency of the turns that ran', () => {
+  it('averages the latency of the answers that were judged', () => {
     expect(summary.averageLatencyMs).toBe((1000 + 2000 + 3000 + 0 + 1000 + 1000) / 6);
   });
 
@@ -100,8 +117,15 @@ describe('summarize', () => {
       turn({ caseId: 'q2', run: 2 }),
     ];
     expect(summarize(runs).stability).toEqual([
-      { caseId: 'q1', runs: 2, passed: 1, errors: 0, flaky: true },
-      { caseId: 'q2', runs: 2, passed: 2, errors: 0, flaky: false },
+      { caseId: 'q1', runs: 2, passed: 1, excluded: 0, flaky: true },
+      { caseId: 'q2', runs: 2, passed: 2, excluded: 0, flaky: false },
+    ]);
+  });
+
+  it('does not call a question flaky because the judge failed once', () => {
+    const runs = [turn({ run: 1 }), turn({ run: 2, error: 'judge: timeout' })];
+    expect(summarize(runs).stability).toEqual([
+      { caseId: 'q01', runs: 2, passed: 1, excluded: 1, flaky: false },
     ]);
   });
 });

@@ -121,6 +121,7 @@ export function createFakeSystem(cases: EvalCase[], articles: SeedArticle[]): Ev
             droppedDrafts: [],
           })),
           accepted: [{ proposalId: randomUUID(), type: 'update', articleId: changedArticle }],
+          notAccepted: [],
         });
       },
       close: () => Promise.resolve(),

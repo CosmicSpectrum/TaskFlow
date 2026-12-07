@@ -17,7 +17,10 @@ export interface TurnResult {
   answer: AskResponse | null;
   judgement: Judgement | null;
   failures: Failure[];
-  /** Set when the turn could not be evaluated (the system or the judge threw). */
+  /**
+   * Set when the eval itself could not judge the turn (`judge: …` or `harness: …`). A system that
+   * throws is not this: it is a `system_error` failure.
+   */
   error: string | null;
   latencyMs: number;
 }
@@ -66,9 +69,10 @@ export async function runEval(options: RunOptions): Promise<RunResult> {
     error: null,
     latencyMs: 0,
   });
-  const notRun = (testCase: EvalCase, turn: Turn, run: number, error: string) => ({
+  /** The system under test produced no answer: a failure of the system, not of the eval. */
+  const crashed = (testCase: EvalCase, turn: Turn, run: number, detail: string): TurnResult => ({
     ...emptyResult(testCase, turn, run),
-    error,
+    failures: [{ check: 'system_error', detail }],
   });
 
   async function runTurn(
@@ -79,13 +83,19 @@ export async function runEval(options: RunOptions): Promise<RunResult> {
     conversationId?: string,
     earlierQuestions: string[] = [],
   ): Promise<TurnResult> {
-    const result = emptyResult(testCase, turn, run);
     const started = performance.now();
+    let answer: AskResponse;
     try {
-      const answer = await sandbox.ask(turn.question, conversationId);
-      result.latencyMs = Math.round(performance.now() - started);
-      result.answer = answer;
+      answer = await sandbox.ask(turn.question, conversationId);
+    } catch (error) {
+      return crashed(testCase, turn, run, message(error));
+    }
+    const result = emptyResult(testCase, turn, run);
+    result.latencyMs = Math.round(performance.now() - started);
+    result.answer = answer;
 
+    let stage = 'harness';
+    try {
       const versions = new Map(
         await Promise.all(
           answer.citations.map(
@@ -94,6 +104,7 @@ export async function runEval(options: RunOptions): Promise<RunResult> {
         ),
       );
       result.failures = checkAnswer(turn.expect, answer, versions);
+      stage = 'judge';
       result.judgement = await judge({
         question: turn.question,
         earlierQuestions,
@@ -103,7 +114,7 @@ export async function runEval(options: RunOptions): Promise<RunResult> {
       });
       result.failures.push(...judgeFailures(result.judgement));
     } catch (error) {
-      result.error = message(error);
+      result.error = `${stage}: ${message(error)}`;
     }
     return result;
   }
@@ -121,7 +132,7 @@ export async function runEval(options: RunOptions): Promise<RunResult> {
       const asked: string[] = [];
       for (const [i, turn] of testCase.turns.entries()) {
         if (i > 0 && conversationId === undefined) {
-          record(notRun(testCase, turn, run, 'the earlier turn got no answer'));
+          record(crashed(testCase, turn, run, 'not asked: the earlier turn got no answer'));
           continue;
         }
         const result = await runTurn(sandbox, testCase, turn, run, conversationId, [...asked]);
@@ -140,7 +151,7 @@ export async function runEval(options: RunOptions): Promise<RunResult> {
         applied = await sandbox.applyChanges(testCase.changeIds);
       } catch (error) {
         const reason = `applying ${testCase.changeIds.join(', ')} failed: ${message(error)}`;
-        record(notRun(testCase, testCase.after, run, reason));
+        record(crashed(testCase, testCase.after, run, reason));
         return results;
       }
       changes.push({ caseId: testCase.id, run, ...applied });

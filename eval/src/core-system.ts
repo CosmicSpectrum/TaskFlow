@@ -151,17 +151,28 @@ function createSandbox(
 
       const { items } = await services.listProposals(deps, { status: 'pending' });
       const accepted = [];
+      const notAccepted = [];
       for (const proposal of items) {
-        await services.acceptProposal(deps, proposal.id, { reviewer: REVIEWER, reason: undefined });
-        accepted.push({
+        const entry = {
           proposalId: proposal.id,
           type: proposal.type,
           articleId: proposal.article?.id ?? null,
-        });
+        };
+        try {
+          await services.acceptProposal(deps, proposal.id, {
+            reviewer: REVIEWER,
+            reason: undefined,
+          });
+          accepted.push(entry);
+        } catch (error) {
+          // Reported, not thrown: the "after" question still shows what the knowledge base says.
+          const reason = error instanceof Error ? error.message : String(error);
+          notAccepted.push({ ...entry, error: reason });
+        }
       }
       // Accepting stores chunks without embeddings (C14); the worker would do this next.
       await indexAll(deps);
-      return { changes: processed, accepted };
+      return { changes: processed, accepted, notAccepted };
     },
 
     close: () => db.$client.end(),

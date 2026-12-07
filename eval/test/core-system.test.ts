@@ -109,14 +109,14 @@ describe('core system', () => {
 
   const evalUrl = () => database.url.replace('knowledge_brain_test', 'kb_eval');
 
-  async function system() {
+  async function system(overrides: CoreServices = services) {
     return createCoreSystem({
       config: testConfig({ env: { EVAL_DATABASE_URL: evalUrl() } }),
       models: createFakeModelProvider(),
       clock: fixedClock(),
       logger: noopLogger,
       feed: await loadChanges(DEFAULT_DATA_DIR),
-      services,
+      services: overrides,
     });
   }
 
@@ -153,8 +153,37 @@ describe('core system', () => {
       ['CHG-004', 'proposed', 1],
     ]);
     expect(applied.accepted).toEqual([{ proposalId: 'p1', type: 'update', articleId: 'kb-024' }]);
+    expect(applied.notAccepted).toEqual([]);
     await expect(sandbox.applyChanges(['CHG-999'])).rejects.toThrow(/CHG-999/);
     await sandbox.close();
+  });
+
+  it('lists a proposal that cannot be accepted and accepts the others', async () => {
+    const outdated = { id: 'old', type: 'update', article: { id: 'kb-030' } };
+    const fine = { id: 'p1', type: 'update', article: { id: 'kb-024' } };
+    const sandbox = await (
+      await system({
+        ...services,
+        listProposals: () => Promise.resolve({ items: [outdated, fine] as Proposal[] }),
+        acceptProposal: (deps, id, request) =>
+          id === 'old'
+            ? Promise.reject(new Error('kb-030 has changed since drafting'))
+            : services.acceptProposal(deps, id, request),
+      })
+    ).openSandbox();
+
+    const applied = await sandbox.applyChanges(['CHG-001']);
+    await sandbox.close();
+
+    expect(applied.accepted.map((p) => p.proposalId)).toEqual(['p1']);
+    expect(applied.notAccepted).toEqual([
+      {
+        proposalId: 'old',
+        type: 'update',
+        articleId: 'kb-030',
+        error: 'kb-030 has changed since drafting',
+      },
+    ]);
   });
 
   it('starts from the untouched seed again and reads cited versions', async () => {

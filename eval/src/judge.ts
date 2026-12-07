@@ -82,19 +82,23 @@ export function toJudgement(request: JudgeRequest, output: JudgeOutput): Judgeme
   };
 }
 
+const quotedEvidence = (evidence: string) =>
+  evidence ? `answer: "${evidence}"` : 'judge gave no evidence';
+
 export function judgeFailures(judgement: Judgement): Failure[] {
   return [
     ...judgement.facts
       .filter((f) => f.verdict !== 'present')
       .map((f): Failure => {
         if (f.verdict === 'missing') return { check: 'fact_missing', detail: f.fact };
-        return { check: 'fact_contradicted', detail: `${f.fact} (answer: "${f.evidence}")` };
+        const detail = `${f.fact} (${quotedEvidence(f.evidence)})`;
+        return { check: 'fact_contradicted', detail };
       }),
     ...judgement.forbidden
       .filter((f) => f.asserted)
       .map((f): Failure => ({
         check: 'forbidden_claim',
-        detail: `${f.claim} (answer: "${f.evidence}")`,
+        detail: `${f.claim} (${quotedEvidence(f.evidence)})`,
       })),
     ...(judgement.unsupportedClaims ?? []).map((claim): Failure => ({
       check: 'faithfulness',
