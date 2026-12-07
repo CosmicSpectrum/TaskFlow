@@ -40,3 +40,4 @@ Seven builders work in parallel, each in its own session, git worktree and branc
    - End with: `🤖 Generated with [Claude Code](https://claude.com/claude-code)`
 4. Don't merge. The user and the orchestrating session review and merge.
 5. If you're blocked by a decision, a missing contract or another builder's code, say so clearly in the PR or message the orchestrating session; don't invent a workaround that changes a decision.
+6. **Clean up your brief:** once the user has approved your PR, add one final commit that deletes your own brief file (`docs/briefs/B<n>-*.md`) before it is merged. Don't touch the other briefs or this README; the orchestrating session removes the README after all builders are merged.
