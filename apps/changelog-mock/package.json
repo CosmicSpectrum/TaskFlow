@@ -2,7 +2,7 @@
   "name": "@kb/changelog-mock",
   "version": "0.0.0",
   "private": true,
-  "description": "Mock product changelog feed served from the CSV. Filled in Wave 1.",
+  "description": "Mock product changelog feed served from the CSV (D8).",
   "type": "module",
   "scripts": {
     "dev": "node --env-file-if-exists=../../.env --conditions=@kb/source --watch src/index.ts",
@@ -15,7 +15,9 @@
     "typescript": "catalog:"
   },
   "dependencies": {
+    "@kb/core": "workspace:*",
     "@kb/shared": "workspace:*",
+    "csv-parse": "^7.0.3",
     "pino": "^10.4.0"
   }
 }
