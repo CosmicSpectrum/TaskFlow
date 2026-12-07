@@ -1,0 +1,148 @@
+# Knowledge Brain: `docker compose up` (D5). Works with no .env file and no API key (D14):
+# AI features report "LLM not configured" until GOOGLE_API_KEY is set in .env.
+# Only the web UI is published to the host: http://localhost:8080 (WEB_PORT).
+name: knowledge-brain
+
+# The Node services share one image (target `app`) and differ only by command.
+x-app: &app
+  image: knowledge-brain/app:local
+  build:
+    context: .
+    target: app
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+
+# Fixed for the container network (nginx and healthchecks rely on these); `environment` wins over
+# env_file, so a .env written for `pnpm dev` (DATABASE_URL=localhost, …) cannot break the stack.
+# DATABASE_URL holds local throwaway credentials (Postgres is not published to the host); not secrets.
+x-app-env: &app-env
+  DATABASE_URL: postgres://kb:kb@db:5432/knowledge_brain
+  CHANGELOG_FEED_URL: http://changelog-mock:4000
+  HOST: 0.0.0.0
+  API_PORT: 3000
+  CHANGELOG_MOCK_PORT: 4000
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    environment:
+      POSTGRES_USER: kb
+      POSTGRES_PASSWORD: kb
+      POSTGRES_DB: knowledge_brain
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U kb -d knowledge_brain']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  # One-shot: applies migrations, then the idempotent seed, and exits 0. Needs no API key.
+  migrate:
+    <<: *app
+    command:
+      - sh
+      - -c
+      - node packages/db/dist/bin/migrate.js && node packages/db/dist/bin/seed.js
+    environment:
+      <<: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    <<: *app
+    command: ['node', 'apps/api/dist/index.js']
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+      WEB_ORIGIN: http://localhost:${WEB_PORT:-8080}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  worker:
+    <<: *app
+    command: ['node', 'apps/worker/dist/index.js']
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # Healthy while the worker rewrites its heartbeat file (every 10 s; see apps/worker).
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "const s = require('node:fs').statSync('/tmp/kb-worker-heartbeat', { throwIfNoEntry: false }); process.exit(s && Date.now() - s.mtimeMs < 30000 ? 0 : 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  # Serves the product changelog feed from data/ (the CSV is in the image). Gets no .env: no keys.
+  changelog-mock:
+    <<: *app
+    command: ['node', 'apps/changelog-mock/dist/index.js']
+    environment:
+      <<: *app-env
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      FEED_RELEASE_INTERVAL_SECONDS: ${FEED_RELEASE_INTERVAL_SECONDS:-60}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  web:
+    image: knowledge-brain/web:local
+    build:
+      context: .
+      target: web
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    ports:
+      - '127.0.0.1:${WEB_PORT:-8080}:8080'
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  db-data:

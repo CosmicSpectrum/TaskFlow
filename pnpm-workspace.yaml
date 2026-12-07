@@ -1,0 +1,36 @@
+packages:
+  - apps/*
+  - packages/*
+  - eval
+
+# Shared versions for dependencies used by several workspace packages.
+catalog:
+  typescript: ~6.0.3
+  '@types/node': ^24.0.0
+  zod: ^4.6.7
+  drizzle-orm: ^0.45.4
+  pg: ^8.23.1
+  '@types/pg': ^8.23.1
+
+# --- Supply-chain hardening (setting names verified against pnpm 12.23) ---
+
+# Only resolve package versions that have been on the registry for at least 1 day (minutes).
+minimumReleaseAge: 1440
+
+# Dependency install/build scripts are blocked unless explicitly allowed here (true = allow, false = deny).
+# Nothing currently needs its scripts: Vite 8 ships prebuilt rolldown binaries (no esbuild postinstall).
+allowBuilds:
+  # Optional native speedups pulled in by testcontainers -> ssh2; the pure-JS fallback is used.
+  cpu-features: false
+  ssh2: false
+  # Postinstall only checks the CLI version; not needed at runtime.
+  protobufjs: false
+  # drizzle-kit (dev only): the postinstall only verifies/optimizes the platform binary, which pnpm
+  # already installs from the matching optional @esbuild/* package.
+  esbuild: false
+
+# Fail when a package build script is blocked but not listed in allowBuilds.
+strictDepBuilds: true
+
+# Fail the install on missing or incompatible peer dependencies.
+strictPeerDependencies: true

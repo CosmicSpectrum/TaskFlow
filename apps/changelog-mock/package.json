@@ -1,0 +1,21 @@
+{
+  "name": "@kb/changelog-mock",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Mock product changelog feed served from the CSV. Filled in Wave 1.",
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=../../.env --conditions=@kb/source --watch src/index.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  },
+  "dependencies": {
+    "@kb/shared": "workspace:*",
+    "pino": "^10.4.0"
+  }
+}

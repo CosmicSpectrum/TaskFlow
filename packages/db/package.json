@@ -1,0 +1,49 @@
+{
+  "name": "@kb/db",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Drizzle schema, client, committed SQL migrations, migrate and idempotent seed (Postgres 17 + pgvector).",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@kb/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./orm": {
+      "@kb/source": "./src/orm.ts",
+      "types": "./dist/orm.d.ts",
+      "default": "./dist/orm.js"
+    },
+    "./testing": {
+      "@kb/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "db:generate": "NODE_OPTIONS=--conditions=@kb/source drizzle-kit generate",
+    "db:migrate": "node --env-file-if-exists=../../.env --conditions=@kb/source src/bin/migrate.ts",
+    "db:seed": "node --env-file-if-exists=../../.env --conditions=@kb/source src/bin/seed.ts"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "^12.2.2",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "drizzle-kit": "^0.31.11",
+    "testcontainers": "^12.2.2",
+    "typescript": "catalog:"
+  },
+  "dependencies": {
+    "@kb/shared": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "pg": "catalog:",
+    "zod": "catalog:"
+  },
+  "files": [
+    "dist",
+    "migrations"
+  ]
+}

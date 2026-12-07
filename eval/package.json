@@ -1,0 +1,19 @@
+{
+  "name": "@kb/eval",
+  "version": "0.0.0",
+  "private": true,
+  "description": "In-process answer evaluation. Filled in Wave 2.",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "eval": "node -e \"console.log('not implemented yet')\"",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@kb/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

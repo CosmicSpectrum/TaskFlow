@@ -1,0 +1,26 @@
+# Local development database for `pnpm dev` (D5: only the DB runs in Docker).
+# Published on 127.0.0.1:5432 to match DATABASE_URL in .env.example. Separate project and volume
+# from docker-compose.yml, so both can exist side by side.
+#   pnpm db:up / pnpm db:down (keeps data) / pnpm db:reset (drops the volume)
+name: knowledge-brain-dev
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    environment:
+      POSTGRES_USER: kb
+      POSTGRES_PASSWORD: kb
+      POSTGRES_DB: knowledge_brain
+    ports:
+      - '127.0.0.1:${DEV_DB_PORT:-5432}:5432'
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U kb -d knowledge_brain']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  db-data:

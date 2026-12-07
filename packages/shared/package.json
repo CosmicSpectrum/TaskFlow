@@ -1,0 +1,25 @@
+{
+  "name": "@kb/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "API contract schemas (zod) and types shared by api, worker and web. Filled in step 0c.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@kb/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  }
+}

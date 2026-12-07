@@ -1,0 +1,17 @@
+# Generated / vendored
+pnpm-lock.yaml
+**/dist/
+**/build/
+**/coverage/
+eval/results/
+
+# drizzle-kit output (SQL + snapshots), committed as generated
+packages/db/migrations/
+
+# Assignment input data (kept byte-for-byte as delivered)
+data/
+
+# Hand-maintained docs and Gherkin specs (written by the orchestrator / spec authors):
+# keep their compact Markdown tables as written
+docs/
+specs/
