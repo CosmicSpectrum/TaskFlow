@@ -182,8 +182,9 @@ export function rollbackArticle(
  * on the base version (`OutdatedError`), or for `create` insert a new article with id
  * `nextArticleId(tx)` from `@kb/db`; insert the version (source `proposal`, `proposal_id`, author =
  * reviewer), replace chunks, mark the proposal accepted (`resulting_version_id`, reviewer, reviewedAt,
- * `reviewer_edited` when `request.edited` is given). Update proposals apply `edits` with `applyEdits`
- * to the base body (or publish `edited` content). After commit: edit-and-accept enqueues
+ * `reviewer_edited` when `request.edited` is given). Publishes `proposed` as stored (or the
+ * reviewer's `edited` content): `edits` were already applied to build `proposed` at draft time and are
+ * never re-applied. After commit: edit-and-accept enqueues
  * `extract-lesson` with kind `edited` (C8). Returns the updated proposal.
  * Specs: review-and-versioning.feature "Accepting a proposal publishes a new version immediately",
  * "Each proposal type is applied as a new version", "Edit-and-accept publishes the reviewer's

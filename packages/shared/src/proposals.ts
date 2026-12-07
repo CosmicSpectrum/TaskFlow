@@ -20,8 +20,9 @@ export const ProposedContentSchema = ArticleContentSchema;
 export type ProposedContent = z.infer<typeof ProposedContentSchema>;
 
 /**
- * One targeted edit of an update proposal (D9). Applied by code: `find` must match the base body
- * exactly once (C3).
+ * One targeted edit of an update proposal (D9). Applied by code at draft time: `find` must match the
+ * base body exactly once (C3). Edits are the reviewable hunks with their reasons; the content that
+ * gets published is `proposed` (see `ProposalSchema`).
  */
 export const ProposalEditSchema = z.object({
   find: z.string().min(1),
@@ -62,11 +63,19 @@ export const ProposalSchema = z.object({
    * current version is no longer `baseVersion`. Accepting it then returns 409 OUTDATED.
    */
   isOutdated: z.boolean(),
-  /** Resulting content: full new content for `create`/`update`, null for `archive`. */
+  /**
+   * The single source of truth for what accepting publishes: full new content for `create`/`update`,
+   * null for `archive`. For `update` it is the result of applying `edits` to the base version when
+   * the proposal was drafted. Accept publishes it as is (or the reviewer's `edited` content) and
+   * never re-applies `edits`.
+   */
   proposed: ProposedContentSchema.nullable(),
   /** Base version content, for diffing. Null for `create`. */
   base: ProposedContentSchema.nullable(),
-  /** Targeted edits (`update` only; empty otherwise). */
+  /**
+   * Targeted edits with a reason each (`update` only; empty otherwise): the reviewable hunks that
+   * produced `proposed`. For display; never applied again.
+   */
   edits: z.array(ProposalEditSchema),
   rationale: z.string(),
   evidence: z.array(EvidenceSchema),

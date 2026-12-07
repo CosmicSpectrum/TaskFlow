@@ -74,8 +74,8 @@ erDiagram
     enum type "create | update | archive"
     text article_id FK "null for create until accepted"
     uuid base_version_id FK "null for create"
-    jsonb proposed "title, category, tags, bodyMd; null for archive"
-    jsonb edits "find, replace, reason"
+    jsonb proposed "title, category, tags, bodyMd; null for archive; what accept publishes"
+    jsonb edits "find, replace, reason; reviewable hunks"
     text rationale
     jsonb evidence "source change|article, articleId, quote"
     jsonb warnings "lesson_conflict, lessonId, message"
@@ -143,6 +143,7 @@ arrays in `@kb/shared` (`enums.ts`), the single source of truth; adding a value 
   2. In one transaction: `SELECT … FROM articles WHERE id = :id FOR UPDATE` (concurrent writers of the same article queue here), compare `current_version_id` with the write's base version (mismatch → `409 OUTDATED`), insert the version with `version_no` = current + 1, move `current_version_id` to it, replace the chunks.
   3. Safety net: a `UNIQUE(article_id, version_no)` violation (`23505`) is also reported as `409 OUTDATED`, never a 500.
 - "Outdated" is never stored (C4): a pending proposal is outdated when `base_version_id ≠ articles.current_version_id`. Regenerate marks the old proposal `superseded` and inserts the new one for the same change + article, in that order, in one transaction.
+- `PROPOSALS.proposed` is authoritative: for an update it is the full content produced by applying `edits` to the base version at draft time. `edits` are the reviewable hunks with their reasons. Accept publishes `proposed` (or the reviewer's edited content) and never re-applies `edits`.
 - At most one **pending** proposal per (change, article): partial unique index on `PROPOSALS (change_id, article_id) WHERE status = 'pending'`. `create` proposals have a NULL `article_id` and are not constrained.
 - `UNIQUE(source, external_id)` on `PRODUCT_CHANGES` guarantees each change is processed once.
 - Changes received without an LLM key get `status = waiting_for_ai` and are enqueued when the worker starts with a key (C2).

@@ -230,8 +230,12 @@ export const proposals = pgTable(
     articleId: text('article_id').references(() => articles.id),
     /** Version drafted against. NULL for `create`. */
     baseVersionId: uuid('base_version_id').references((): AnyPgColumn => articleVersions.id),
-    /** Full resulting content for create/update; NULL for archive. */
+    /**
+     * Full resulting content for create/update (for update: `edits` applied to the base at draft
+     * time); NULL for archive. Authoritative: accept publishes this, never re-applies `edits`.
+     */
     proposed: jsonb('proposed').$type<ProposedContent>(),
+    /** Reviewable hunks (find, replace, reason) that produced `proposed`. */
     edits: jsonb('edits').$type<ProposalEdit[]>().notNull().default([]),
     rationale: text('rationale').notNull(),
     evidence: jsonb('evidence').$type<Evidence[]>().notNull().default([]),
