@@ -12,15 +12,14 @@ import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod
 
 import { registerDocs } from './docs.ts';
 import { handleError } from './errors.ts';
-import { unavailableQueue } from './queue.ts';
 import { registerRoutes } from './routes.ts';
 import { registerSecurity } from './security.ts';
 
 export interface AppDeps {
   config: Config;
   db: Db;
-  /** The entrypoint owns its lifecycle (`start` / `stop`). */
-  queue?: JobQueue;
+  /** Required: the entrypoint chooses it and owns its lifecycle (`start` / `stop`). */
+  queue: JobQueue;
   models?: ModelProvider;
   clock?: Clock;
 }
@@ -44,7 +43,7 @@ export const MAX_BODY_BYTES = 512 * 1024;
 export function buildApp({
   config,
   db,
-  queue = unavailableQueue,
+  queue,
   models = createModelProvider(config),
   clock = systemClock,
 }: AppDeps): FastifyInstance {

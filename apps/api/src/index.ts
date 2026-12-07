@@ -7,6 +7,8 @@ import { unavailableQueue } from './queue.ts';
 
 const config = parseConfig(process.env);
 const db = createDb(config.DATABASE_URL, { applicationName: 'api' });
+// TODO(B3): build the pg-boss queue here (producer only) once B3 is merged, and delete queue.ts.
+// Until then every write that queues a job fails with 500.
 const queue = unavailableQueue;
 const app = buildApp({ config, db, queue });
 

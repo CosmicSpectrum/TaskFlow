@@ -1,5 +1,5 @@
 /** The routes this app implements itself (no builder behind them), on real Postgres without a key. */
-import { testConfig } from '@kb/core/testing';
+import { InMemoryJobQueue, testConfig } from '@kb/core/testing';
 import { productChanges, seedArticles } from '@kb/db';
 import { type TestDatabase, startTestDatabase } from '@kb/db/testing';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -27,7 +27,7 @@ afterAll(async () => {
 
 it('boots without an LLM key and reports health and status', async () => {
   const config = testConfig({ llmConfigured: false, env: { LOG_LEVEL: 'fatal' } });
-  const app = buildApp({ config, db: database.db });
+  const app = buildApp({ config, db: database.db, queue: new InMemoryJobQueue() });
 
   const health = await app.inject('/health');
   const status = await app.inject('/api/status');
