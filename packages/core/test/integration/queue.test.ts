@@ -1,4 +1,4 @@
-import { productChanges } from '@kb/db';
+import { ensureDatabase, productChanges } from '@kb/db';
 import { sql } from '@kb/db/orm';
 import { type TestDatabase, resetDatabase, startTestDatabase } from '@kb/db/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { noopLogger } from '../../src/deps.ts';
 import { ingestFeedItems } from '../../src/intake/index.ts';
 import {
-  DEAD_LETTER_QUEUE,
+  CHANGE_DEAD_LETTER_QUEUE,
   JOBS,
   JOB_POLICIES,
   type JobContext,
@@ -140,7 +140,7 @@ describe('PgBossJobQueue', () => {
     });
     await queue.enqueue(JOBS.processChange, { changeId: CHANGE_ID });
 
-    await vi.waitFor(async () => expect(await jobCount(DEAD_LETTER_QUEUE)).toBe(1), {
+    await vi.waitFor(async () => expect(await jobCount(CHANGE_DEAD_LETTER_QUEUE)).toBe(1), {
       timeout: 25_000,
       interval: 250,
     });
@@ -150,6 +150,41 @@ describe('PgBossJobQueue', () => {
       { attempt: 3, isLastAttempt: false },
       { attempt: 4, isLastAttempt: true },
     ]);
+  });
+
+  it('can try again after a failed start', async () => {
+    const url = new URL(testDb.url);
+    url.pathname = '/not_there_yet';
+    const late = new PgBossJobQueue({
+      databaseUrl: url.toString(),
+      concurrency: 1,
+      logger: noopLogger,
+    });
+
+    await expect(late.start()).rejects.toThrow();
+    await ensureDatabase(url.toString());
+    await late.start();
+    await late.stop();
+  });
+
+  it('lets a producer-only instance enqueue for a worker', async () => {
+    const producer = new PgBossJobQueue({
+      databaseUrl: testDb.url,
+      concurrency: 1,
+      logger: noopLogger,
+      policies,
+      producerOnly: true,
+    });
+    await producer.start();
+    const seen: string[] = [];
+    await queue.work(JOBS.processChange, ({ changeId }) => {
+      seen.push(changeId);
+      return Promise.resolve();
+    });
+    await producer.enqueue(JOBS.processChange, { changeId: CHANGE_ID });
+
+    await vi.waitFor(() => expect(seen).toEqual([CHANGE_ID]), { timeout: 10_000 });
+    await producer.stop();
   });
 
   it('can be started and scheduled again, as on every worker restart', async () => {

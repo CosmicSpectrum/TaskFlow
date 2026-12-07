@@ -4,6 +4,16 @@ import { JOBS, type JobName } from './jobs.ts';
 
 /** Where jobs land after their final failure, kept for inspection (nothing consumes it). */
 export const DEAD_LETTER_QUEUE = 'dead-letter';
+/** `process-change` has its own, which the worker consumes to mark the change `failed`. */
+export const CHANGE_DEAD_LETTER_QUEUE = 'process-change-dead-letter';
+
+/** Retries of whatever consumes a dead letter queue (e.g. the database is briefly unreachable). */
+export const DEAD_LETTER_POLICY = {
+  retryLimit: 10,
+  retryDelay: 30,
+  retryBackoff: true,
+  retryDelayMax: 600,
+} as const;
 
 export type JobPolicy = Pick<
   Queue,
@@ -24,7 +34,8 @@ const LLM_JOB = {
   retryDelay: 30,
   retryBackoff: true,
   retryDelayMax: 600,
-  expireInSeconds: 900,
+  // The limit includes waiting for one of the worker's shared slots (apps/worker/README.md).
+  expireInSeconds: 1800,
   deadLetter: DEAD_LETTER_QUEUE,
 } as const satisfies JobPolicy;
 
@@ -32,7 +43,7 @@ const LLM_JOB = {
 export const JOB_POLICIES: Record<JobName, JobPolicy> = {
   // No retries: the next scheduled poll is the retry.
   [JOBS.pollFeed]: { policy: 'exclusive', retryLimit: 0, expireInSeconds: 60 },
-  [JOBS.processChange]: LLM_JOB,
+  [JOBS.processChange]: { ...LLM_JOB, deadLetter: CHANGE_DEAD_LETTER_QUEUE },
   [JOBS.regenerateProposal]: LLM_JOB,
   [JOBS.extractLesson]: LLM_JOB,
   [JOBS.backfillEmbeddings]: {

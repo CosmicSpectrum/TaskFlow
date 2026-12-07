@@ -9,5 +9,10 @@ export {
 } from './jobs.ts';
 export { sqlFromParameterized, toPgBossDb, type PgBossDatabase } from './pgboss-db.ts';
 export { PgBossJobQueue, type PgBossJobQueueOptions } from './pgboss-queue.ts';
-export { DEAD_LETTER_QUEUE, JOB_POLICIES, type JobPolicy } from './policies.ts';
+export {
+  CHANGE_DEAD_LETTER_QUEUE,
+  DEAD_LETTER_QUEUE,
+  JOB_POLICIES,
+  type JobPolicy,
+} from './policies.ts';
 export type { EnqueueOptions, JobContext, JobHandler, JobQueue, WorkOptions } from './types.ts';
