@@ -14,6 +14,7 @@ import { withMissingPart } from '../../src/answer/messages.ts';
 import { answerMessages } from '../../src/answer/prompts/answer.ts';
 import { escapeData } from '../../src/answer/prompts/format.ts';
 import { verifyMessages } from '../../src/answer/prompts/verify.ts';
+import { quoteContext } from '../../src/answer/quotes.ts';
 import type { AnswerDraft } from '../../src/answer/schemas.ts';
 import { type RelevantSource, newestFirst } from '../../src/answer/sources.ts';
 import { createTestDeps } from '../../src/testing/index.ts';
@@ -196,21 +197,50 @@ describe('answer prompt', () => {
 });
 
 describe('verify prompt', () => {
-  it('shows the judge each citation with its article and date', () => {
+  it('shows the judge each citation with its article, title, date and passage (C21)', () => {
     const [, user] = verifyMessages({
       question: 'q',
       answer: 'An older article, kb-009 (2024-03-11), says guests are view-only [1].',
       citations: [
         {
           articleId: 'kb-009',
+          title: 'Sharing a board',
           updatedAt: new Date('2024-03-11T00:00:00Z'),
           quote: 'Guests have view-only access.',
+          context: '## Guests\n\nGuests have view-only access.',
         },
       ],
     });
     expect(user?.content).toContain(
-      '<citation n="1" article="kb-009" updated="2024-03-11">Guests have view-only access.</citation>',
+      '<citation n="1" article="kb-009" title="Sharing a board" updated="2024-03-11">\n<passage>## Guests\n\nGuests have view-only access.</passage>\n<quote>Guests have view-only access.</quote>\n</citation>',
     );
+  });
+});
+
+describe('quoteContext (C21)', () => {
+  const article = [
+    'TaskFlow offers five plans.',
+    '**Free** ($0)',
+    'Up to 2 seats and 3 boards.\nTable and Kanban views.',
+    'A long paragraph that is clearly not a label, because it goes on and on for well over one hundred characters in total.',
+    'Pro includes Timeline view.',
+  ].join('\n\n');
+
+  it('returns the block holding the quote with a short label block before it', () => {
+    expect(quoteContext('Up to 2 seats and 3 boards.', article)).toBe(
+      '**Free** ($0)\n\nUp to 2 seats and 3 boards.\nTable and Kanban views.',
+    );
+  });
+
+  it('leaves out a long block before it', () => {
+    expect(quoteContext('Pro includes Timeline view.', article)).toBe(
+      'Pro includes Timeline view.',
+    );
+  });
+
+  it('matches like the quote check and falls back to the quote', () => {
+    expect(quoteContext('free ($0)', article)).toBe('TaskFlow offers five plans.\n\n**Free** ($0)');
+    expect(quoteContext('not in the article', article)).toBe('not in the article');
   });
 });
 

@@ -6,6 +6,7 @@ import { invokeWithTimeout } from '../llm/timeout.ts';
 import { searchChunks } from '../retrieval/hybrid.ts';
 import type { TraceRecorder } from '../trace/recorder.ts';
 import { checkDraft, loadVersionTexts } from './check-draft.ts';
+import { quoteContext } from './quotes.ts';
 import type { HistoryTurn } from './history.ts';
 import { DECLINE_MESSAGES, withMissingPart } from './messages.ts';
 import { answerMessages } from './prompts/answer.ts';
@@ -271,7 +272,13 @@ export function buildAnswerGraph(deps: CoreDeps, trace: TraceRecorder) {
     if (problems.length === 0) {
       const citations = draft.citations.map((c) => {
         const source = citedSource(relevant, c.source);
-        return { articleId: source.articleId, updatedAt: source.updatedAt, quote: c.quote };
+        return {
+          articleId: source.articleId,
+          title: source.title,
+          updatedAt: source.updatedAt,
+          quote: c.quote,
+          context: quoteContext(c.quote, source.content),
+        };
       });
       const verdict = await trace.step('verify:judge', (step) =>
         invokeWithTimeout(

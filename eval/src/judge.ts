@@ -20,6 +20,7 @@ export const JudgeOutputSchema = z.object({
     z.object({ id: z.number().int(), asserted: z.boolean(), evidence: z.string() }),
   ),
   unsupportedClaims: z.array(z.string()),
+  looseCitations: z.array(z.string()),
 });
 export type JudgeOutput = z.infer<typeof JudgeOutputSchema>;
 
@@ -28,6 +29,11 @@ export interface Judgement {
   forbidden: { claim: string; asserted: boolean; evidence: string }[];
   /** Null for a decline: it makes no claims to support. */
   unsupportedClaims: string[] | null;
+  /**
+   * Claims the passage around a cited quote supports but the quote itself does not (C21): true and
+   * grounded, but cited loosely. Reported as citation precision; not a failure. Null for a decline.
+   */
+  looseCitations: string[] | null;
   /** Quoted evidence that is not in the answer: a reason to read the judge's verdict by hand. */
   unverifiedEvidence: string[];
   /** The judge call itself: model, latency, tokens (D16). */
@@ -40,6 +46,11 @@ export interface JudgeRequest {
   today: Date;
   expect: Expectation;
   answer: AskResponse;
+  /**
+   * Article text of each cited version, by version id: the judge sees the passage around each quote,
+   * like the system's verify judge (C21). Missing → the quote alone.
+   */
+  versionTexts?: ReadonlyMap<string, string>;
 }
 
 export type Judge = (request: JudgeRequest) => Promise<Judgement>;
@@ -76,6 +87,7 @@ export function toJudgement(request: JudgeRequest, output: JudgeOutput): Judgeme
     facts,
     forbidden,
     unsupportedClaims: answer.outcome === 'declined' ? null : output.unsupportedClaims,
+    looseCitations: answer.outcome === 'declined' ? null : output.looseCitations,
     unverifiedEvidence: quoted
       .map((v) => v.evidence)
       .filter((e) => !answering.quoteAppearsIn(e, text)),
@@ -109,7 +121,7 @@ export function judgeFailures(judgement: Judgement): Failure[] {
 
 export function createJudge(models: ModelProvider): Judge {
   return async (request) => {
-    const { question, earlierQuestions, today, expect, answer } = request;
+    const { question, earlierQuestions, today, expect, answer, versionTexts } = request;
     const message = judgeUserMessage({
       today: today.toISOString().slice(0, 10),
       earlierQuestions,
@@ -122,6 +134,7 @@ export function createJudge(models: ModelProvider): Judge {
         title: c.title,
         date: c.versionCreatedAt.slice(0, 10),
         quote: c.quote,
+        passage: answering.quoteContext(c.quote, versionTexts?.get(c.versionId) ?? c.quote),
       })),
       expectedFacts: expect.mustInclude,
       forbiddenClaims: expect.mustNotInclude,

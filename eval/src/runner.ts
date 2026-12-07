@@ -111,6 +111,9 @@ export async function runEval(options: RunOptions): Promise<RunResult> {
         today: today(),
         expect: turn.expect,
         answer,
+        versionTexts: new Map(
+          [...versions].flatMap(([id, version]) => (version ? [[id, version.bodyMd]] : [])),
+        ),
       });
       result.failures.push(...judgeFailures(result.judgement));
     } catch (error) {
