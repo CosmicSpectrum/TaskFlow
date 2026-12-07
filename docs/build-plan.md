@@ -84,8 +84,10 @@ Must explicitly cover the user's known gaps (from the mid-build self-assessment)
 - "How do you know it's good enough?": eval pass criteria and the cost of one eval run.
 - Framing habit: start answers from the requirement, reach for bigger tools (Kafka, autonomous agents) only when a requirement justifies them.
 
+**README section "My AI approach"** (decided 2026-12-07; refine in Wave 2), following monday.com's AI interview guide ("be open about how you approach solutions"; "don't submit work you can't explain"). Starting points: Claude as an architecture sparring partner; parallel AI builders working from specs the user approved; every decision recorded in `docs/decisions.md`, including where the user overruled the AI; the user reviewed the core code and wrote/reworked the prompts. Every claim in it must be true by submission time, so the user reworks the prompts during the B2/B4 reviews. The README links to `docs/decisions.md`.
+
 **Pre-submission repo cleanup** (docs stay for now; decide at submission time):
-- Review every file under `docs/` and `specs/` for what reviewers should see. Likely keep: `decisions.md`, `data-model.md`, `specs/`. Decide on: `build-plan.md` (internal process), `design-brief-grok.md` (design process artifact).
+- Review every file under `docs/` and `specs/` for what reviewers should see. **Keep `decisions.md`** (linked from the README's "My AI approach" and trade-offs sections), `data-model.md`, `specs/`. Decide on: `build-plan.md` (internal process), `design-brief-grok.md` (design process artifact).
 - Remove or rewrite internal process notes (builder/wave references, review workflow) that don't help a reviewer, and make sure README links only to files that remain.
 - Check git history for anything that shouldn't be public before flipping the repo to public (secrets scan already in CI).
 

@@ -65,6 +65,8 @@ All providers and models are set per task in config, so switching to Claude or O
 
 - Free tier: Google uses prompts to improve its products. Fine for fictional data; production would use the paid tier (README note).
 - Rate limits: simple exponential backoff with jitter on 429/5xx, plus job-level retries. Eval runs questions sequentially.
+- **Free-tier limits on the user's project (checked in AI Studio 2026-12-07):** `gemini-4-hydrogen` 5 RPM / 250k TPM / 20 RPD; `gemini-3.8-flash` 5 RPM / 250k TPM / 20 RPD; `gemini-3.5-flash-lite` 15 RPM / 250k TPM / 500 RPD; embeddings (001 and 2) 100 RPM / 30k TPM / 1,000 RPD. One eval run (~100–130 calls) doesn't fit in 20 RPD, so development and evals need paid Tier 1 (estimated ~$1 per eval run, ~$20–30 for a few days of development).
+- **Paid tier active (2026-12-07, prepaid credits ~100 ILS ≈ $27):** `gemini-4-hydrogen` and `gemini-3.8-flash` 1,000 RPM / 2M TPM / 10,000 RPD; embeddings 3,000 RPM / 1M TPM / no practical daily limit. `gemini-3.5-flash-lite` is available on the paid project (confirmed in AI Studio); D4 model mapping unchanged.
 - This table gets its own README section next to the trade-offs table.
 
 ### D5. Runtime and background jobs
@@ -154,6 +156,9 @@ D15 (UI scope) is deferred: it is decided through the Grok designer brief writte
 
 - 15 questions in `eval/questions.yaml` across categories: direct fact (4), multi-article (2), not covered → decline (3), partial (1), conflicting/stale sources (2), answer changes after a product change (2), prompt injection / off-topic (1).
 - Per question: `expected_outcome`, `must_cite`, `must_include`, `must_not_include`. Scored by code (outcome, citations) + LLM judge (facts). Prints a table and a summary; headline metric is the wrong-answer rate.
+- **The 15 questions are approved (2026-12-07):** `eval/questions.yaml`, drafted from the real articles and verified against them.
+- **Judging (approved 2026-12-07):** layer 1 code checks (outcome + decline reason, required citations, quotes verbatim in the cited version, hard forbidden tokens); layer 2 LLM judge (`gemini-4-hydrogen`, stronger than the answer model) per expected fact (present / missing / contradicted), per forbidden claim (asserted or not), plus faithfulness (no claim beyond the cited quotes); it grades only against our expected facts and must quote its evidence; layer 3 a question passes only if every check passes, with wrong-answer rate as the headline metric. The judge is checked once by hand against our own verdicts; `--repeat N` exposes flaky questions.
+- **Eval details:** q14 and q15 (post-change) each run on their own fresh database; q13 accepts `injection` or `off_topic`; q11/q12 must mention the conflict (our designed behavior).
 - **Proposal-quality eval (`eval:proposals`) is deferred to the polish phase** (not critical for phase 1).
 - `pnpm eval` runs the graphs in-process against a **fresh eval database** (reset + reseeded each run), so post-change questions can mutate the KB without touching demo data. Post-change questions run the full loop: ask → submit change → change graph → auto-accept → ask again.
 
