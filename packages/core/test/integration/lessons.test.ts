@@ -104,6 +104,22 @@ describe('extractLesson', () => {
     expect(await testDb.db.select().from(reviewLessons)).toHaveLength(0);
   });
 
+  it('creates no lesson, and does not throw, when the lesson reply is unusable twice', async () => {
+    const models = createFakeModelProvider({
+      chat: { lesson: [{ rule: 'missing the other fields' }, 'not a tool call'] },
+    });
+    const proposalId = await reviewedProposal({ reviewReason: 'Link to the limits article.' });
+
+    const result = await extractLesson(createTestDeps({ db: testDb.db, models }), {
+      proposalId,
+      kind: 'rejected',
+    });
+
+    expect(result).toEqual({ lessonId: null });
+    expect(models.model('lesson').calls).toHaveLength(2);
+    expect(await testDb.db.select().from(reviewLessons)).toHaveLength(0);
+  });
+
   it('learns from an edit by comparing the drafted and the published text', async () => {
     const models = createFakeModelProvider({ chat: { lesson: [{ ...LESSON, scope: [] }] } });
     const deps = createTestDeps({ db: testDb.db, models });

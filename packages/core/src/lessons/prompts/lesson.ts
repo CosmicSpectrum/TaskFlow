@@ -10,7 +10,7 @@
 import { CHANGE_TYPES, type ProposalEdit } from '@kb/shared';
 import { z } from 'zod';
 
-import { bullets, delimit } from '../../changes/prompts/format.ts';
+import { formatBulletList, delimit } from '../../changes/prompts/format.ts';
 
 export const LessonSchema = z.object({
   noLesson: z.boolean().describe('True when the feedback is about this one case only'),
@@ -18,7 +18,6 @@ export const LessonSchema = z.object({
   scope: z.array(z.enum(CHANGE_TYPES)).describe('Change types the rule applies to'),
   explanation: z.string().describe('One sentence: why this rule, or why no lesson'),
 });
-export type LessonOutput = z.infer<typeof LessonSchema>;
 
 export interface LessonPromptInput {
   change: { changeType: string; text: string };
@@ -66,7 +65,7 @@ ${delimit('change', input.change.text)}
 Proposal: ${input.proposal.type}${input.proposal.articleTitle ? ` of "${input.proposal.articleTitle}"` : ''}
 Rationale: ${input.proposal.rationale}
 Edits:
-${bullets(edits)}
+${formatBulletList(edits)}
 
 ${feedback}`;
 }

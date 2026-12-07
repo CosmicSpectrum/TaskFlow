@@ -5,7 +5,7 @@ import { type TestDatabase, resetDatabase, startTestDatabase } from '@kb/db/test
 import { afterAll, beforeAll, expect } from 'vitest';
 
 import { type ApplyEditsResult, applyEdits, processChange } from '../../src/changes/index.ts';
-import { isoDate } from '../../src/changes/prompts/format.ts';
+import { toIsoDate } from '../../src/changes/prompts/format.ts';
 import { backfill } from '../../src/indexing/index.ts';
 import { type TestDeps, createTestDeps } from '../../src/testing/index.ts';
 import {
@@ -89,7 +89,7 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline, BeforeEachScenar
       expect(row?.n).toBe(30);
     });
     And('today is 2026-12-07', () => {
-      expect(isoDate(deps.clock.now())).toBe('2026-12-07');
+      expect(toIsoDate(deps.clock.now())).toBe('2026-12-07');
     });
   });
 

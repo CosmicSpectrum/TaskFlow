@@ -1,6 +1,7 @@
 /**
  * Graph-path tests of the change graph (D9) with scripted models on a real Postgres: no impact,
- * update (+ idempotent retry), create, archive, corrections (by id and in words), regenerate.
+ * update (+ idempotent retry), create, archive, corrections (by id, in words, a mere mention),
+ * unusable model replies (one retry, then handled locally), regenerate.
  * Validation retry/drop and compliance warnings are covered by the Gherkin specs
  * (proposals.spec.ts, learning-loop.spec.ts).
  */
@@ -490,6 +491,9 @@ describe('processChange', () => {
     expect(proposal?.status).toBe('pending');
     expect(proposal?.proposed?.bodyMd).toContain('**Standard:** 1,500 actions per month');
     const normalizePrompt = promptText(models.model('normalize').calls[0] ?? []);
+    expect(normalizePrompt).toContain(
+      'This note may correct CHG-001 (it mentions its id). Decide:',
+    );
     expect(normalizePrompt).toContain('<earlier_note>');
     expect(normalizePrompt).toContain(FEED_CHANGES['CHG-001'].description);
   });
@@ -524,6 +528,117 @@ describe('processChange', () => {
     expect(calls[1]).toContain('<earlier_note>');
     expect((await changeRow(manual.id)).supersedesChangeId).toBe(original);
     expect((await proposalsOf(testDb.db, original)).map((p) => p.status)).toEqual(['superseded']);
+  });
+
+  it('a note that only mentions an earlier change id is not a correction: supersedes nothing', async () => {
+    const original = await insertFeedChange(testDb.db, 'CHG-001');
+    await processChange(
+      createTestDeps({ db: testDb.db, models: scriptChangeModels(chg001Script()) }),
+      original,
+    );
+
+    // The model reads the note and answers that it corrects nothing (correctsChangeId: null).
+    const models = scriptChangeModels(chg001Script());
+    const deps = createTestDeps({ db: testDb.db, models });
+    const [mention] = await testDb.db
+      .insert(productChanges)
+      .values({
+        source: 'manual',
+        externalId: 'manual-mention',
+        description: 'Automation limits now show on the billing page. See also CHG-001.',
+        publishedAt: deps.clock.now(),
+        author: 'Dana',
+        // As intake links any change id it finds in the text.
+        supersedesChangeId: original,
+      })
+      .returning({ id: productChanges.id });
+    if (!mention) throw new Error('insert failed');
+
+    await processChange(deps, mention.id);
+
+    const calls = models.model('normalize').calls.map(promptText);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('This note may correct CHG-001 (it mentions its id). Decide:');
+    const row = await changeRow(mention.id);
+    expect(row.supersedesChangeId).toBeNull();
+    expect(row.normalized).toMatchObject({ correctsChangeId: null });
+    expect((await proposalsOf(testDb.db, original)).map((p) => p.status)).toEqual(['pending']);
+    expect((await proposalsOf(testDb.db, mention.id)).map((p) => p.status)).toEqual(['pending']);
+  });
+});
+
+describe('unusable model replies (one retry of that call, then handled locally)', () => {
+  it('retries only the call whose reply was unusable', async () => {
+    const models = scriptChangeModels(chg001Script({ unusableReplies: { draft: 1 } }));
+    const changeId = await insertFeedChange(testDb.db, 'CHG-001');
+
+    const result = await processChange(createTestDeps({ db: testDb.db, models }), changeId);
+
+    expect(result.status).toBe('proposed');
+    expect(models.model('draft').calls).toHaveLength(2);
+    expect(models.model('normalize').calls).toHaveLength(1);
+    expect(models.model('plan').calls).toHaveLength(1);
+  });
+
+  it('drops a draft whose reply is unusable twice and records why on the change', async () => {
+    const models = scriptChangeModels(chg001Script({ unusableReplies: { draft: 2 } }));
+    const changeId = await insertFeedChange(testDb.db, 'CHG-001');
+
+    const result = await processChange(createTestDeps({ db: testDb.db, models }), changeId);
+
+    expect(result.status).toBe('no_impact');
+    expect(result.droppedDrafts.map((d) => d.articleId)).toEqual(['kb-024']);
+    expect(result.droppedDrafts[0]?.error).toMatch(/draft_update reply was unusable 2 times/);
+    // No validation retry on top: the reply itself was the problem.
+    expect(models.model('draft').calls).toHaveLength(2);
+    const change = await changeRow(changeId);
+    expect(change.status).toBe('no_impact');
+    expect(change.error).toMatch(/^Draft for kb-024 dropped: The model's draft_update reply/);
+  });
+
+  it('fails the change cleanly, without throwing, when the normalize reply is unusable twice', async () => {
+    const models = scriptChangeModels(chg001Script({ unusableReplies: { normalize: 2 } }));
+    const changeId = await insertFeedChange(testDb.db, 'CHG-001');
+
+    const result = await processChange(createTestDeps({ db: testDb.db, models }), changeId);
+
+    expect(result).toEqual({ status: 'failed', proposalIds: [], droppedDrafts: [] });
+    expect(models.model('normalize').calls).toHaveLength(2);
+    expect(models.model('screen').calls).toHaveLength(0);
+    const change = await changeRow(changeId);
+    expect(change.status).toBe('failed');
+    expect(change.error).toMatch(/normalize reply was unusable 2 times/);
+  });
+
+  it('fails the change cleanly when the plan reply is unusable twice', async () => {
+    const models = scriptChangeModels(chg001Script({ unusableReplies: { plan: 2 } }));
+    const changeId = await insertFeedChange(testDb.db, 'CHG-001');
+
+    const result = await processChange(createTestDeps({ db: testDb.db, models }), changeId);
+
+    expect(result.status).toBe('failed');
+    expect(models.model('plan').calls).toHaveLength(2);
+    expect(models.model('draft').calls).toHaveLength(0);
+    expect(await proposalsOf(testDb.db, changeId)).toHaveLength(0);
+    expect((await changeRow(changeId)).error).toMatch(/plan reply was unusable 2 times/);
+  });
+
+  it('keeps a draft unchecked when the compliance reply is unusable twice', async () => {
+    await insertLesson(testDb.db, {
+      rule: 'When a plan limit changes, state the date it takes effect.',
+      scope: ['update'],
+    });
+    const models = scriptChangeModels(chg001Script({ unusableReplies: { compliance: 2 } }));
+    const changeId = await insertFeedChange(testDb.db, 'CHG-001');
+
+    await processChange(createTestDeps({ db: testDb.db, models }), changeId);
+
+    const [proposal] = await proposalsOf(testDb.db, changeId);
+    expect(proposal?.status).toBe('pending');
+    expect(proposal?.warnings).toEqual([]);
+    expect(models.model('compliance').calls).toHaveLength(2);
+    const complianceStep = proposal?.trace?.find((s) => s.name === 'compliance:kb-024');
+    expect(JSON.stringify(complianceStep?.output)).toMatch(/compliance reply was unusable/);
   });
 });
 

@@ -2,6 +2,8 @@
  * Drafting one planned action, with its checks (D9, C3, C5):
  * draft → validate (`applyEdits` for updates; one retry with the error, then drop) → compliance check
  * against the applied lessons (one regeneration naming the broken lessons, then a warning).
+ * A draft reply that is unusable twice (`invokeStructuredModel`) drops the draft at once; a compliance
+ * reply that is unusable twice leaves the draft unchecked (the trace shows the failed step).
  */
 import {
   type AppliedLesson,
@@ -23,9 +25,10 @@ import type { ArticleVersionContent } from './load.ts';
 import { DraftCreateSchema, draftCreatePrompt } from './prompts/draft-create.ts';
 import { DraftUpdateSchema, draftUpdatePrompt } from './prompts/draft-update.ts';
 import type { NormalizedChange } from './prompts/normalize.ts';
+import { UnusableModelOutputError, invokeStructuredModel } from './structured-model-call.ts';
 
 /** What every draft of one change shares. */
-export interface DraftContext {
+interface DraftContext {
   deps: CoreDeps;
   change: NormalizedChange;
   /** The change's own words (both notes for a correction): where change quotes must come from. */
@@ -37,7 +40,7 @@ export interface DraftContext {
 }
 
 /** A planned action, checked against the candidates and ready to draft. */
-export type ResolvedAction =
+export type DraftableAction =
   | {
       type: 'update';
       /** Names the action's trace steps, e.g. `draft:kb-024`. */
@@ -85,16 +88,22 @@ export type DraftOutcome =
   | { ok: false; articleId: string | null; error: string; trace: Trace };
 
 /** A draft's content: edits + resulting content (update), or content only (create). */
-interface Draft {
+interface DraftContent {
   edits: ProposalEdit[];
   proposed: ProposedContent;
 }
 
-type DraftAttempt = { ok: true; draft: Draft } | { ok: false; error: string };
+/**
+ * One drafting attempt. `final`: the model's reply was unusable even after its own retry, so asking
+ * again with the error (C3) would not help.
+ */
+type DraftAttemptResult =
+  { ok: true; draft: DraftContent } | { ok: false; error: string; final: boolean };
 
-export async function draftAction(
+/** Drafts and checks one action: a proposal ready to save, or why it was dropped. */
+export async function draftProposal(
   ctx: DraftContext,
-  action: ResolvedAction,
+  action: DraftableAction,
 ): Promise<DraftOutcome> {
   const trace = new TraceRecorder({ clock: ctx.deps.clock });
   const articleId = action.type === 'create' ? null : action.article.articleId;
@@ -105,7 +114,7 @@ export async function draftAction(
     const rationale = action.replacementArticleId
       ? `${action.rationale} Readers should use ${action.replacementArticleId} instead.`
       : action.rationale;
-    const draft: DraftForCompliance = {
+    const archiveDraft: DraftForCompliance = {
       type: 'archive',
       articleId,
       article: { title: action.article.title, category: action.article.category },
@@ -113,7 +122,12 @@ export async function draftAction(
       proposed: null,
       rationale,
     };
-    const violations = await complianceStep(ctx, trace, `compliance:${action.key}`, draft);
+    const violations = await findLessonViolations(
+      ctx,
+      trace,
+      `compliance:${action.key}`,
+      archiveDraft,
+    );
     return {
       ok: true,
       proposal: {
@@ -123,28 +137,28 @@ export async function draftAction(
         proposed: null,
         edits: [],
         rationale,
-        evidence: evidenceFor(ctx, action),
-        warnings: toWarnings(ctx, violations),
+        evidence: quotedEvidence(ctx, action),
+        warnings: lessonConflictWarnings(ctx, violations),
         trace: trace.toJSON(),
       },
     };
   }
 
-  const first = await draftValidated(ctx, trace, action, [], `draft:${action.key}`);
+  const first = await draftWithValidationRetry(ctx, trace, action, [], `draft:${action.key}`);
   if (!first.ok) return { ok: false, articleId, error: first.error, trace: trace.toJSON() };
   let draft = first.draft;
-  let violations = await complianceStep(
+  let violations = await findLessonViolations(
     ctx,
     trace,
     `compliance:${action.key}`,
-    forCompliance(action, draft),
+    complianceDraftOf(action, draft),
   );
 
   if (violations.length > 0) {
     const feedback = violations.map(
-      (v) => `It breaks reviewer rule #${lessonNumber(ctx, v.lessonId)}: ${v.explanation}`,
+      (v) => `It breaks reviewer rule #${appliedLessonNumber(ctx, v.lessonId)}: ${v.explanation}`,
     );
-    const second = await draftValidated(
+    const second = await draftWithValidationRetry(
       ctx,
       trace,
       action,
@@ -154,11 +168,11 @@ export async function draftAction(
     // If the regenerated draft is invalid, keep the first one: valid, with a warning.
     if (second.ok) {
       draft = second.draft;
-      violations = await complianceStep(
+      violations = await findLessonViolations(
         ctx,
         trace,
         `compliance:${action.key}:regenerate`,
-        forCompliance(action, draft),
+        complianceDraftOf(action, draft),
       );
     }
   }
@@ -172,62 +186,86 @@ export async function draftAction(
       proposed: draft.proposed,
       edits: draft.edits,
       rationale: action.rationale,
-      evidence: evidenceFor(ctx, action),
-      warnings: toWarnings(ctx, violations),
+      evidence: quotedEvidence(ctx, action),
+      warnings: lessonConflictWarnings(ctx, violations),
       trace: trace.toJSON(),
     },
   };
 }
 
-/** One draft plus validation; on a validation error, one more draft given that error (C3). */
-async function draftValidated(
+/**
+ * One draft plus validation; on a validation error, one more draft given that error (C3). An unusable
+ * reply is not retried again: `invokeStructuredModel` already did.
+ */
+async function draftWithValidationRetry(
   ctx: DraftContext,
   trace: TraceRecorder,
-  action: Extract<ResolvedAction, { type: 'update' | 'create' }>,
+  action: Extract<DraftableAction, { type: 'update' | 'create' }>,
   feedback: readonly string[],
   stepName: string,
-): Promise<DraftAttempt> {
-  const first = await draftOnce(ctx, trace, action, feedback, stepName);
-  if (first.ok) return first;
-  return draftOnce(ctx, trace, action, [...feedback, first.error], `${stepName}:retry`);
+): Promise<DraftAttemptResult> {
+  const first = await draftAndValidateOnce(ctx, trace, action, feedback, stepName);
+  if (first.ok || first.final) return first;
+  return draftAndValidateOnce(ctx, trace, action, [...feedback, first.error], `${stepName}:retry`);
 }
 
-async function draftOnce(
+/** One draft and its validation; a reply unusable twice becomes a final failure (no C3 retry). */
+async function draftAndValidateOnce(
   ctx: DraftContext,
   trace: TraceRecorder,
-  action: Extract<ResolvedAction, { type: 'update' | 'create' }>,
+  action: Extract<DraftableAction, { type: 'update' | 'create' }>,
   feedback: readonly string[],
   stepName: string,
-): Promise<DraftAttempt> {
+): Promise<DraftAttemptResult> {
+  try {
+    return await requestAndValidateDraft(ctx, trace, action, feedback, stepName);
+  } catch (error) {
+    if (!(error instanceof UnusableModelOutputError)) throw error;
+    return { ok: false, error: error.message, final: true };
+  }
+}
+
+/** Asks the model for the draft and validates the result (C3 checks). */
+async function requestAndValidateDraft(
+  ctx: DraftContext,
+  trace: TraceRecorder,
+  action: Extract<DraftableAction, { type: 'update' | 'create' }>,
+  feedback: readonly string[],
+  stepName: string,
+): Promise<DraftAttemptResult> {
   const { deps } = ctx;
-  let attempt: DraftAttempt;
+  let attempt: DraftAttemptResult;
 
   if (action.type === 'update') {
     const output = await trace.step(stepName, (s) =>
-      deps.models
-        .chat('draft')
-        .withStructuredOutput(DraftUpdateSchema, { name: 'draft_update' })
-        .invoke(
-          draftUpdatePrompt({
-            change: ctx.change,
-            changeText: ctx.changeText,
-            today: ctx.today,
-            lessons: ctx.lessons,
-            rationale: action.rationale,
-            article: action.article,
-            feedback,
-          }),
-          s.config,
-        ),
+      invokeStructuredModel(deps, {
+        task: 'draft',
+        schema: DraftUpdateSchema,
+        outputName: 'draft_update',
+        prompt: draftUpdatePrompt({
+          change: ctx.change,
+          changeText: ctx.changeText,
+          today: ctx.today,
+          lessons: ctx.lessons,
+          rationale: action.rationale,
+          article: action.article,
+          feedback,
+        }),
+        config: s.config,
+      }),
     );
     const applied = applyEdits(action.article.bodyMd, output.edits);
     if (!applied.ok) {
-      attempt = { ok: false, error: applied.message };
+      attempt = { ok: false, error: applied.message, final: false };
     } else if (applied.body === action.article.bodyMd) {
       // The plan said this article must change; an empty or no-op draft is not an update.
-      attempt = { ok: false, error: 'The edits change nothing; write the edits the update needs' };
+      attempt = {
+        ok: false,
+        error: 'The edits change nothing; write the edits the update needs',
+        final: false,
+      };
     } else {
-      attempt = checkContent(output.edits, {
+      attempt = validateProposedContent(output.edits, {
         title: action.article.title,
         category: action.article.category,
         tags: action.article.tags,
@@ -236,24 +274,26 @@ async function draftOnce(
     }
   } else {
     const output = await trace.step(stepName, (s) =>
-      deps.models
-        .chat('draft')
-        .withStructuredOutput(DraftCreateSchema, { name: 'draft_create' })
-        .invoke(
-          draftCreatePrompt({
-            change: ctx.change,
-            changeText: ctx.changeText,
-            today: ctx.today,
-            lessons: ctx.lessons,
-            action,
-            example: action.example,
-            feedback,
-          }),
-          s.config,
-        ),
+      invokeStructuredModel(deps, {
+        task: 'draft',
+        schema: DraftCreateSchema,
+        outputName: 'draft_create',
+        prompt: draftCreatePrompt({
+          change: ctx.change,
+          changeText: ctx.changeText,
+          today: ctx.today,
+          lessons: ctx.lessons,
+          action,
+          example: action.example,
+          feedback,
+        }),
+        config: s.config,
+      }),
     );
-    const mismatch = planMismatch(action, output);
-    attempt = mismatch ? { ok: false, error: mismatch } : checkContent([], output);
+    const mismatch = describePlanMismatch(action, output);
+    attempt = mismatch
+      ? { ok: false, error: mismatch, final: false }
+      : validateProposedContent([], output);
   }
 
   await trace.step(stepName.replace(/^draft/, 'validate'), () =>
@@ -267,16 +307,26 @@ async function draftOnce(
  * size, …): the API serializes every proposal through `ProposedContentSchema`, so one invalid draft
  * would break the whole review queue. A failure is handled like an edit error (C3).
  */
-function checkContent(edits: ProposalEdit[], content: ProposedContent): DraftAttempt {
+function validateProposedContent(
+  edits: ProposalEdit[],
+  content: ProposedContent,
+): DraftAttemptResult {
   const parsed = ProposedContentSchema.safeParse(content);
   return parsed.success
     ? { ok: true, draft: { edits, proposed: parsed.data } }
-    : { ok: false, error: `The resulting article is invalid:\n${z.prettifyError(parsed.error)}` };
+    : {
+        ok: false,
+        error: `The resulting article is invalid:\n${z.prettifyError(parsed.error)}`,
+        final: false,
+      };
 }
 
-/** The new article must be the one the plan asked for: same title (ignoring case) and category. */
-function planMismatch(
-  action: Extract<ResolvedAction, { type: 'create' }>,
+/**
+ * The new article must be the one the plan asked for: same title (ignoring case) and category.
+ * Returns what to fix, or null when it matches.
+ */
+function describePlanMismatch(
+  action: Extract<DraftableAction, { type: 'create' }>,
   draft: { title: string; category: string },
 ): string | null {
   const problems: string[] = [];
@@ -291,22 +341,36 @@ function planMismatch(
     : `The article is not the planned one: ${problems.join('; ')}`;
 }
 
-async function complianceStep(
+/**
+ * The applied lessons a draft breaks, by the compliance judge. A judge reply that is unusable twice
+ * counts as no violation: the draft is kept unchecked (the failed step is in the trace).
+ */
+async function findLessonViolations(
   ctx: DraftContext,
   trace: TraceRecorder,
   stepName: string,
   draft: DraftForCompliance,
 ): Promise<{ lessonId: string; explanation: string }[]> {
   if (ctx.lessons.length === 0) return [];
-  const result = await trace.step(stepName, (s) =>
-    checkCompliance(ctx.deps, { draft, lessons: ctx.lessons }, s.config),
-  );
-  return result.violations;
+  try {
+    const result = await trace.step(stepName, (s) =>
+      checkCompliance(ctx.deps, { draft, lessons: ctx.lessons }, s.config),
+    );
+    return result.violations;
+  } catch (error) {
+    if (!(error instanceof UnusableModelOutputError)) throw error;
+    ctx.deps.logger.warn(
+      { step: stepName, err: error },
+      'compliance check failed: draft unchecked',
+    );
+    return [];
+  }
 }
 
-function forCompliance(
-  action: Extract<ResolvedAction, { type: 'update' | 'create' }>,
-  draft: Draft,
+/** The drafted update or new article as the compliance judge sees it. */
+function complianceDraftOf(
+  action: Extract<DraftableAction, { type: 'update' | 'create' }>,
+  draft: DraftContent,
 ): DraftForCompliance {
   return {
     type: action.type,
@@ -322,18 +386,19 @@ function forCompliance(
 }
 
 /** A lesson's number as shown to models and reviewers: its 1-based position among the applied lessons. */
-function lessonNumber(ctx: DraftContext, lessonId: string): number {
+function appliedLessonNumber(ctx: DraftContext, lessonId: string): number {
   return ctx.lessons.findIndex((lesson) => lesson.id === lessonId) + 1;
 }
 
-function toWarnings(
+/** One `lesson_conflict` warning per broken lesson, shown to the reviewer (C5). */
+function lessonConflictWarnings(
   ctx: DraftContext,
   violations: readonly { lessonId: string; explanation: string }[],
 ): ProposalWarning[] {
   return violations.map((v) => ({
     kind: 'lesson_conflict',
     lessonId: v.lessonId,
-    message: `may conflict with lesson #${lessonNumber(ctx, v.lessonId)}: ${v.explanation}`,
+    message: `may conflict with lesson #${appliedLessonNumber(ctx, v.lessonId)}: ${v.explanation}`,
   }));
 }
 
@@ -341,12 +406,12 @@ function toWarnings(
  * Evidence shown to the reviewer: the change sentence behind the action and the affected article
  * sentence. A quote the model did not copy from the source is left out rather than shown as evidence.
  */
-function evidenceFor(ctx: DraftContext, action: ResolvedAction): Evidence[] {
+function quotedEvidence(ctx: DraftContext, action: DraftableAction): Evidence[] {
   const evidence: Evidence[] = [];
-  if (containsQuote(ctx.changeText, action.changeQuote)) {
+  if (quoteAppearsIn(ctx.changeText, action.changeQuote)) {
     evidence.push({ source: 'change', quote: action.changeQuote.trim() });
   }
-  if (action.type !== 'create' && containsQuote(action.article.bodyMd, action.articleQuote)) {
+  if (action.type !== 'create' && quoteAppearsIn(action.article.bodyMd, action.articleQuote)) {
     evidence.push({
       source: 'article',
       articleId: action.article.articleId,
@@ -357,11 +422,12 @@ function evidenceFor(ctx: DraftContext, action: ResolvedAction): Evidence[] {
 }
 
 /** Normalizes whitespace, Markdown emphasis and case, so a faithful quote still matches. */
-function normalizeForQuote(text: string): string {
+function normalizeTextForQuoteMatch(text: string): string {
   return text.replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-export function containsQuote(source: string, quote: string): boolean {
-  const needle = normalizeForQuote(quote);
-  return needle !== '' && normalizeForQuote(source).includes(needle);
+/** True when `quote` appears in `source`, ignoring whitespace, Markdown emphasis and case. */
+export function quoteAppearsIn(source: string, quote: string): boolean {
+  const needle = normalizeTextForQuoteMatch(quote);
+  return needle !== '' && normalizeTextForQuoteMatch(source).includes(needle);
 }

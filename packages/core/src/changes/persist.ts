@@ -15,9 +15,12 @@ import { markSupersededForChange } from '../kb/index.ts';
 import type { DraftedProposal } from './draft.ts';
 import type { NormalizedChange } from './prompts/normalize.ts';
 
-export interface SaveChangeInput {
+interface SaveChangeInput {
   changeId: string;
-  /** The earlier change this one corrects, if any: its pending proposals become superseded. */
+  /**
+   * The earlier change this one corrects, as confirmed by the normalize step: its pending proposals
+   * become superseded. Null clears a link intake made from a mere mention of an id.
+   */
   correctsChangeId: string | null;
   normalized: NormalizedChange;
   drafted: readonly DraftedProposal[];
@@ -43,9 +46,9 @@ export async function saveChangeProposals(
   return deps.db.transaction(async (tx) => {
     // Lock order: this change, then the one it corrects. A correction saving at the same time as
     // the corrected change waits here, so "is this change superseded?" below is always up to date.
-    await lockChange(tx, input.changeId);
+    await lockChangeRow(tx, input.changeId);
     if (input.correctsChangeId) {
-      await lockChange(tx, input.correctsChangeId);
+      await lockChangeRow(tx, input.correctsChangeId);
       await markSupersededForChange(tx, input.correctsChangeId);
     }
 
@@ -53,10 +56,10 @@ export async function saveChangeProposals(
       .delete(proposals)
       .where(and(eq(proposals.changeId, input.changeId), eq(proposals.status, 'pending')));
 
-    const status = (await isSuperseded(tx, input.changeId)) ? 'superseded' : 'pending';
+    const status = (await isChangeCorrected(tx, input.changeId)) ? 'superseded' : 'pending';
     const proposalIds: string[] = [];
     for (const draft of input.drafted) {
-      const id = await insertProposal(tx, {
+      const id = await insertProposalWithLessons(tx, {
         changeId: input.changeId,
         draft,
         status,
@@ -74,7 +77,7 @@ export async function saveChangeProposals(
         error: input.error,
         normalized: input.normalized,
         ...input.missingFields,
-        ...(input.correctsChangeId ? { supersedesChangeId: input.correctsChangeId } : {}),
+        supersedesChangeId: input.correctsChangeId,
       })
       .where(eq(productChanges.id, input.changeId));
     return { status: changeStatus, proposalIds };
@@ -94,7 +97,7 @@ export async function saveRegeneratedProposal(
   return deps.db.transaction(async (tx) => {
     // Same lock order as saveChangeProposals (change, then proposals), so a correction saving at the
     // same time is either fully before this (the old proposal is no longer pending) or fully after.
-    await lockChange(tx, input.changeId);
+    await lockChangeRow(tx, input.changeId);
     const [old] = await tx
       .select({ status: proposals.status })
       .from(proposals)
@@ -105,10 +108,10 @@ export async function saveRegeneratedProposal(
       .update(proposals)
       .set({ status: 'superseded' })
       .where(eq(proposals.id, input.oldProposalId));
-    return insertProposal(tx, {
+    return insertProposalWithLessons(tx, {
       changeId: input.changeId,
       draft: input.draft,
-      status: (await isSuperseded(tx, input.changeId)) ? 'superseded' : 'pending',
+      status: (await isChangeCorrected(tx, input.changeId)) ? 'superseded' : 'pending',
       trace: input.draft.trace,
       lessonIds: input.lessonIds,
     });
@@ -124,7 +127,22 @@ export async function recordChangeError(
   await db.update(productChanges).set({ error }).where(eq(productChanges.id, changeId));
 }
 
-async function lockChange(tx: DbExecutor, changeId: string): Promise<void> {
+/**
+ * Ends a change whose normalize or plan reply was unusable twice: `failed`, with the reason. Its
+ * proposals are left as they are.
+ */
+export async function recordChangeFailure(
+  db: DbExecutor,
+  changeId: string,
+  error: string,
+): Promise<void> {
+  await db
+    .update(productChanges)
+    .set({ status: 'failed', error })
+    .where(eq(productChanges.id, changeId));
+}
+
+async function lockChangeRow(tx: DbExecutor, changeId: string): Promise<void> {
   await tx
     .select({ id: productChanges.id })
     .from(productChanges)
@@ -132,7 +150,8 @@ async function lockChange(tx: DbExecutor, changeId: string): Promise<void> {
     .for('update');
 }
 
-async function isSuperseded(tx: DbExecutor, changeId: string): Promise<boolean> {
+/** True when a later change corrects this one (its proposals are then saved as superseded). */
+async function isChangeCorrected(tx: DbExecutor, changeId: string): Promise<boolean> {
   const [correction] = await tx
     .select({ id: productChanges.id })
     .from(productChanges)
@@ -141,7 +160,7 @@ async function isSuperseded(tx: DbExecutor, changeId: string): Promise<boolean> 
   return correction !== undefined;
 }
 
-async function insertProposal(
+async function insertProposalWithLessons(
   tx: DbExecutor,
   input: {
     changeId: string;

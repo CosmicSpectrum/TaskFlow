@@ -15,11 +15,15 @@ import type { CoreDeps } from '../deps.ts';
 import { LlmNotConfiguredError, NotFoundError } from '../errors.ts';
 import { rankLessons } from '../lessons/index.ts';
 import { TraceRecorder } from '../trace/recorder.ts';
-import { type ResolvedAction, draftAction } from './draft.ts';
+import { type DraftableAction, draftProposal } from './draft.ts';
 import { type ProcessChangeResult, lessonQueryText, runChangeGraph } from './graph.ts';
-import { firstActiveArticleInCategory, loadChange, loadCurrentVersions } from './load.ts';
+import {
+  loadChange,
+  loadCurrentArticleVersions,
+  loadFirstActiveArticleInCategory,
+} from './load.ts';
 import { recordChangeError, saveRegeneratedProposal } from './persist.ts';
-import { isoDate } from './prompts/format.ts';
+import { toIsoDate } from './prompts/format.ts';
 import { NormalizedChangeSchema } from './prompts/normalize.ts';
 
 export {
@@ -36,10 +40,13 @@ export { NormalizedChangeSchema, type NormalizedChange } from './prompts/normali
 /**
  * The `process-change` job. Sets the change to `processing`, runs the graph, saves proposals with
  * their trace, applied lessons (`proposal_lessons`) and warnings, and sets the final status. If the
- * change corrects an earlier one, marks that change's pending proposals superseded
- * (`kb.markSupersededForChange`) and drafts against the combined facts of both notes. Throws
- * `LlmNotConfiguredError` without a key. When an attempt with `JobContext.isLastAttempt` throws, the
- * worker's handler sets the change to `failed` (earlier attempts leave it `processing`).
+ * normalize step confirms that the change corrects an earlier one (naming its id is only a hint),
+ * marks that change's pending proposals superseded (`kb.markSupersededForChange`) and drafts against
+ * the combined facts of both notes. A model reply that is unusable twice is handled without throwing:
+ * a draft is dropped (recorded in `error`), an unusable normalize or plan reply ends the change as
+ * `failed`. Throws `LlmNotConfiguredError` without a key. When an attempt with
+ * `JobContext.isLastAttempt` throws, the worker's handler sets the change to `failed` (earlier
+ * attempts leave it `processing`).
  * Specs: proposals.feature, change-intake.feature, learning-loop.feature (all `@deterministic`
  * scenarios about processing: retries replace pending proposals, status outcomes, nothing reaches the
  * KB without a reviewer, validation retry/drop, lesson application and compliance).
@@ -92,14 +99,14 @@ export async function regenerateProposal(
     replaces: old.id,
     baseVersionId: action.type === 'create' ? null : action.article.versionId,
   }));
-  const outcome = await draftAction(
+  const outcome = await draftProposal(
     {
       deps,
       change: normalized.data,
       changeText: corrected
         ? `${corrected.description}\n\n${change.description}`
         : change.description,
-      today: isoDate(deps.clock.now()),
+      today: toIsoDate(deps.clock.now()),
       lessons,
     },
     action,
@@ -126,7 +133,7 @@ export async function regenerateProposal(
 type ProposalRow = typeof proposals.$inferSelect;
 
 /** The old proposal's action, re-targeted at the article's current version. */
-async function regenerationAction(deps: CoreDeps, old: ProposalRow): Promise<ResolvedAction> {
+async function regenerationAction(deps: CoreDeps, old: ProposalRow): Promise<DraftableAction> {
   const changeQuote = old.evidence.find((e) => e.source === 'change')?.quote ?? '';
   const articleQuote = old.evidence.find((e) => e.source === 'article')?.quote ?? '';
 
@@ -137,14 +144,14 @@ async function regenerationAction(deps: CoreDeps, old: ProposalRow): Promise<Res
       key: 'new-1',
       title: old.proposed.title,
       category: old.proposed.category,
-      example: await firstActiveArticleInCategory(deps.db, old.proposed.category),
+      example: await loadFirstActiveArticleInCategory(deps.db, old.proposed.category),
       rationale: old.rationale,
       changeQuote,
     };
   }
 
   if (!old.articleId) throw new Error(`${old.type} proposal ${old.id} has no article`);
-  const article = (await loadCurrentVersions(deps.db, [old.articleId])).get(old.articleId);
+  const article = (await loadCurrentArticleVersions(deps.db, [old.articleId])).get(old.articleId);
   if (!article) throw new NotFoundError('article', old.articleId);
   const common = {
     key: article.articleId,

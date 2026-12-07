@@ -1,5 +1,6 @@
 /**
- * Learning loop (owner: B4, `core/lessons/`), D10 + C5 + C6.
+ * Learning loop (owner: B4, `core/lessons/`), D10 + C5 + C6. Model calls go through
+ * `invokeStructuredModel` (one retry of an unusable reply).
  */
 import type { RunnableConfig } from '@langchain/core/runnables';
 import { articleVersions, lessonSources, productChanges, proposals, reviewLessons } from '@kb/db';
@@ -13,7 +14,12 @@ import {
   type ProposalEdit,
   type ProposedContent,
 } from '@kb/shared';
+import type { z } from 'zod';
 
+import {
+  UnusableModelOutputError,
+  invokeStructuredModel,
+} from '../changes/structured-model-call.ts';
 import type { CoreDeps } from '../deps.ts';
 import { LlmNotConfiguredError, NotFoundError } from '../errors.ts';
 import { isValidEmbedding } from '../llm/embeddings.ts';
@@ -28,7 +34,8 @@ export const MAX_APPLIED_LESSONS = 5;
  * The `extract-lesson` job: distills a rejection reason or a reviewer's edit (diff between proposed and
  * published content) into ONE general imperative rule scoped to the change's type, or decides "no
  * lesson" for case-specific feedback. Stores it with an embedding (document task type) and links it via
- * `lesson_sources` (kind). Returns the lesson id, or null when no lesson was created.
+ * `lesson_sources` (kind). Returns the lesson id, or null when no lesson was created (also when the
+ * model's reply was unusable twice: logged, and the job is not retried for it).
  * Specs: learning-loop.feature "A lesson records where it came from" (deterministic, scripted
  * extractor); `@llm` scenarios "A rejection becomes a general reviewer lesson", "Case-specific feedback
  * produces no lesson".
@@ -53,19 +60,21 @@ export async function extractLesson(
     .where(and(eq(lessonSources.proposalId, proposal.id), eq(lessonSources.kind, input.kind)));
   if (existing) return { lessonId: existing.lessonId };
 
-  const feedback = await loadFeedback(deps, proposal, input.kind);
+  const feedback = await loadReviewerFeedback(deps, proposal, input.kind);
   if (!feedback) {
     log.info('no usable reviewer feedback: no lesson');
     return { lessonId: null };
   }
   if (!deps.models.configured) throw new LlmNotConfiguredError('lesson');
 
-  const articleTitle = await loadArticleTitle(deps, proposal);
-  const output = await deps.models
-    .chat('lesson')
-    .withStructuredOutput(LessonSchema, { name: 'lesson' })
-    .invoke(
-      lessonPrompt({
+  const articleTitle = await loadProposalArticleTitle(deps, proposal);
+  let output: z.infer<typeof LessonSchema>;
+  try {
+    output = await invokeStructuredModel(deps, {
+      task: 'lesson',
+      schema: LessonSchema,
+      outputName: 'lesson',
+      prompt: lessonPrompt({
         change: {
           changeType: change.changeType ?? 'update',
           text: change.title ? `${change.title}\n\n${change.description}` : change.description,
@@ -78,7 +87,12 @@ export async function extractLesson(
         },
         feedback,
       }),
-    );
+    });
+  } catch (error) {
+    if (!(error instanceof UnusableModelOutputError)) throw error;
+    log.warn({ err: error }, 'lesson reply unusable: no lesson');
+    return { lessonId: null };
+  }
 
   const rule = output.rule.trim();
   if (output.noLesson || rule === '') {
@@ -130,7 +144,7 @@ type ProposalRow = typeof proposals.$inferSelect;
  * The reviewer's feedback: the rejection reason, or the drafted vs published text of an
  * edit-and-accept. Null when there is nothing to learn from (C8: no reason, no lesson).
  */
-async function loadFeedback(
+async function loadReviewerFeedback(
   deps: CoreDeps,
   proposal: ProposalRow,
   kind: LessonFeedbackKind,
@@ -146,17 +160,22 @@ async function loadFeedback(
   if (!published) return null;
   return {
     kind,
-    drafted: contentText(proposal.proposed),
-    published: contentText(published),
+    drafted: articleAsText(proposal.proposed),
+    published: articleAsText(published),
     reason,
   };
 }
 
-function contentText(content: Pick<ProposedContent, 'title' | 'bodyMd'>): string {
+/** An article's title and body as one Markdown text. */
+function articleAsText(content: Pick<ProposedContent, 'title' | 'bodyMd'>): string {
   return `# ${content.title}\n\n${content.bodyMd}`;
 }
 
-async function loadArticleTitle(deps: CoreDeps, proposal: ProposalRow): Promise<string | null> {
+/** Title of the proposal's article: the drafted one, else the base version's. */
+async function loadProposalArticleTitle(
+  deps: CoreDeps,
+  proposal: ProposalRow,
+): Promise<string | null> {
   if (proposal.proposed) return proposal.proposed.title;
   if (!proposal.baseVersionId) return null;
   const [base] = await deps.db
@@ -242,7 +261,7 @@ export interface DraftForCompliance {
   rationale: string;
 }
 
-export interface ComplianceResult {
+interface ComplianceResult {
   /** True when the draft follows every applied lesson. */
   compliant: boolean;
   /** Lessons the draft breaks, with the judge's explanation (fed back into the one regeneration). */
@@ -254,6 +273,7 @@ export interface ComplianceResult {
  * lesson? The change graph regenerates once naming the violated lessons; if the second draft still
  * violates, the proposal is saved with a `lesson_conflict` warning "may conflict with lesson #N" (C5).
  * `config` carries a trace step's callbacks so token usage is recorded.
+ * @throws UnusableModelOutputError when the judge's reply is unusable twice (the caller decides).
  * Specs: learning-loop.feature "A draft that breaks an applied lesson is regenerated once", "A draft
  * that still breaks a lesson is saved with a visible warning".
  */
@@ -263,13 +283,16 @@ export async function checkCompliance(
   config?: RunnableConfig,
 ): Promise<ComplianceResult> {
   if (input.lessons.length === 0) return { compliant: true, violations: [] };
-  const output = await deps.models
-    .chat('compliance')
-    .withStructuredOutput(ComplianceSchema, { name: 'compliance' })
-    .invoke(
-      compliancePrompt({ lessons: input.lessons, draft: formatDraftForCompliance(input.draft) }),
-      config,
-    );
+  const output = await invokeStructuredModel(deps, {
+    task: 'compliance',
+    schema: ComplianceSchema,
+    outputName: 'compliance',
+    prompt: compliancePrompt({
+      lessons: input.lessons,
+      draft: formatDraftForCompliance(input.draft),
+    }),
+    ...(config ? { config } : {}),
+  });
 
   // The judge names lessons by their number in the prompt (#1 = lessons[0]); unknown numbers are ignored.
   const violations: ComplianceResult['violations'] = [];

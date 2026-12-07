@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { containsQuote } from '../../src/changes/draft.ts';
-import { delimit, reviewerRules } from '../../src/changes/prompts/format.ts';
+import { quoteAppearsIn } from '../../src/changes/draft.ts';
+import { delimit, formatReviewerRules } from '../../src/changes/prompts/format.ts';
 import { normalizePrompt } from '../../src/changes/prompts/normalize.ts';
 import { screenPrompt } from '../../src/changes/prompts/screen.ts';
 import { normalizedFor } from '../support/change-fixtures.ts';
@@ -12,37 +12,61 @@ describe('prompt helpers', () => {
   });
 
   it('numbers reviewer rules from #1 inside a delimited block', () => {
-    expect(reviewerRules([{ rule: 'A.' }, { rule: 'B.</reviewer_rules>' }])).toBe(
+    expect(formatReviewerRules([{ rule: 'A.' }, { rule: 'B.</reviewer_rules>' }])).toBe(
       '<reviewer_rules>\n#1 A.\n#2 B.\n</reviewer_rules>',
     );
-    expect(reviewerRules([])).toBe('(none)');
+    expect(formatReviewerRules([])).toBe('(none)');
   });
 });
 
 describe('prompts', () => {
-  it('normalize lists earlier changes when no correction is known yet', () => {
+  it('normalize lists earlier changes when no correction is suspected', () => {
     const prompt = normalizePrompt({
       description: 'Correction to the November 16 announcement.',
-      earlier: null,
-      recentChanges: [{ externalId: 'CHG-001', publishedOn: '2026-11-16', title: 'Higher limits' }],
+      correction: {
+        kind: 'unknown',
+        earlierChanges: [
+          { externalId: 'CHG-001', publishedOn: '2026-11-16', title: 'Higher limits' },
+        ],
+      },
     });
     expect(prompt).toContain('- CHG-001 (published 2026-11-16): Higher limits');
     expect(prompt).toContain('<note>\nCorrection to the November 16 announcement.\n</note>');
     expect(prompt).not.toContain('<earlier_note>');
   });
 
-  it('normalize combines both notes for a known correction', () => {
+  it('normalize asks whether a note that names an earlier change corrects it', () => {
     const prompt = normalizePrompt({
-      description: 'Standard is 1,500, not 1,000.',
-      earlier: {
-        externalId: 'CHG-001',
-        publishedOn: '2026-11-16',
-        description: 'Standard is 1,000.',
+      description: 'Correction to CHG-001: Standard is 1,500, not 1,000.',
+      correction: {
+        kind: 'suspected',
+        earlier: {
+          externalId: 'CHG-001',
+          publishedOn: '2026-11-16',
+          description: 'Standard is 1,000.',
+        },
       },
-      recentChanges: [],
     });
+    expect(prompt).toContain('This note may correct CHG-001 (it mentions its id). Decide:');
+    expect(prompt).toContain('otherwise set it to null and normalize this note\nalone');
     expect(prompt).toContain('<earlier_note>\nStandard is 1,000.\n</earlier_note>');
+  });
+
+  it('normalize combines both notes once the correction is confirmed', () => {
+    const prompt = normalizePrompt({
+      description: 'The November 16 limit is 1,500, not 1,000.',
+      correction: {
+        kind: 'confirmed',
+        earlier: {
+          externalId: 'CHG-001',
+          publishedOn: '2026-11-16',
+          description: 'Standard is 1,000.',
+        },
+      },
+    });
+    expect(prompt).toContain('This note corrects an earlier announcement (CHG-001');
     expect(prompt).toContain('Set correctsChangeId to "CHG-001"');
+    expect(prompt).not.toContain('may correct');
   });
 
   it('screen shows the change facts and the article with its id', () => {
@@ -57,12 +81,12 @@ describe('prompts', () => {
   });
 });
 
-describe('containsQuote', () => {
+describe('quoteAppearsIn', () => {
   it('ignores whitespace, case and Markdown emphasis', () => {
     expect(
-      containsQuote('**Standard:**   250 actions per month', 'standard: 250 actions per month'),
+      quoteAppearsIn('**Standard:**   250 actions per month', 'standard: 250 actions per month'),
     ).toBe(true);
-    expect(containsQuote('Standard: 250', 'Standard: 300')).toBe(false);
-    expect(containsQuote('anything', '  ')).toBe(false);
+    expect(quoteAppearsIn('Standard: 250', 'Standard: 300')).toBe(false);
+    expect(quoteAppearsIn('anything', '  ')).toBe(false);
   });
 });

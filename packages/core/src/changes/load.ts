@@ -17,10 +17,12 @@ export async function loadChange(db: DbExecutor, changeId: string): Promise<Chan
 }
 
 /**
- * The earlier change this one is already known to correct: `supersedes_change_id` (set by intake), or
- * else the first change id named in the text (deterministic detection, D9). Null when neither applies.
+ * The earlier change this one may correct: `supersedes_change_id` (set by intake), or else the first
+ * stored change whose id the text names (D9). Only a hint: the normalize step asks the model to confirm
+ * it, since a note can name a change without correcting it ("see also CHG-001"). Null when neither
+ * applies.
  */
-export async function knownCorrectedChange(
+export async function findSuspectedCorrectedChange(
   db: DbExecutor,
   change: ChangeRow,
 ): Promise<ChangeRow | null> {
@@ -38,7 +40,7 @@ export async function knownCorrectedChange(
 }
 
 /** How many earlier changes the normalize step sees when looking for a correction in words. */
-export const RECENT_CHANGES_FOR_CORRECTION = 20;
+const RECENT_CHANGES_FOR_CORRECTION = 20;
 
 /** Changes published before (or with) this one, newest first: what a correction could refer to. */
 export async function listEarlierChanges(db: DbExecutor, change: ChangeRow): Promise<ChangeRow[]> {
@@ -64,7 +66,7 @@ export interface ArticleVersionContent {
   status: 'active' | 'archived';
 }
 
-const versionColumns = {
+const articleVersionColumns = {
   articleId: articleVersions.articleId,
   versionId: articleVersions.id,
   versionNo: articleVersions.versionNo,
@@ -76,13 +78,13 @@ const versionColumns = {
 };
 
 /** Current versions of the given articles, by article id. */
-export async function loadCurrentVersions(
+export async function loadCurrentArticleVersions(
   db: DbExecutor,
   articleIds: readonly string[],
 ): Promise<Map<string, ArticleVersionContent>> {
   if (articleIds.length === 0) return new Map();
   const rows = await db
-    .select(versionColumns)
+    .select(articleVersionColumns)
     .from(articles)
     .innerJoin(articleVersions, eq(articleVersions.id, articles.currentVersionId))
     .where(inArray(articles.id, [...articleIds]));
@@ -90,12 +92,12 @@ export async function loadCurrentVersions(
 }
 
 /** The first active article of a category (by id): the style example for a new article. */
-export async function firstActiveArticleInCategory(
+export async function loadFirstActiveArticleInCategory(
   db: DbExecutor,
   category: ArticleCategory,
 ): Promise<ArticleVersionContent | null> {
   const [row] = await db
-    .select(versionColumns)
+    .select(articleVersionColumns)
     .from(articles)
     .innerJoin(articleVersions, eq(articleVersions.id, articles.currentVersionId))
     .where(and(eq(articleVersions.category, category), eq(articleVersions.status, 'active')))

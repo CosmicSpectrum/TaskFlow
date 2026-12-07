@@ -15,7 +15,7 @@ export function delimit(tag: string, text: string): string {
  * Reviewer lessons as a numbered list (`#1 …`) in a `<reviewer_rules>` block, or `(none)`. The number
  * is how models refer to a lesson. The rules come from reviewer feedback, so they are delimited too.
  */
-export function reviewerRules(lessons: readonly { rule: string }[]): string {
+export function formatReviewerRules(lessons: readonly { rule: string }[]): string {
   if (lessons.length === 0) return '(none)';
   return delimit(
     'reviewer_rules',
@@ -24,12 +24,12 @@ export function reviewerRules(lessons: readonly { rule: string }[]): string {
 }
 
 /** A bullet list, or `(none)`. */
-export function bullets(items: readonly string[]): string {
+export function formatBulletList(items: readonly string[]): string {
   return items.length === 0 ? '(none)' : items.map((item) => `- ${item}`).join('\n');
 }
 
 /** The normalized change as a `<change>` block: what screening, planning and drafting work from. */
-export function changeBlock(change: {
+export function formatChangeBlock(change: {
   title: string;
   changeType: string;
   facts: readonly string[];
@@ -40,14 +40,14 @@ export function changeBlock(change: {
     'change',
     `${change.title} (${change.changeType})
 Facts:
-${bullets(change.facts)}
+${formatBulletList(change.facts)}
 Effective dates:
-${bullets(dates)}`,
+${formatBulletList(dates)}`,
   );
 }
 
 /** An article as an `<article>` block with its id, title and category. */
-export function articleBlock(article: {
+export function formatArticleBlock(article: {
   articleId: string;
   title: string;
   category: string;
@@ -64,6 +64,6 @@ ${article.bodyMd}`,
 }
 
 /** `YYYY-MM-DD` in UTC. */
-export function isoDate(date: Date): string {
+export function toIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
