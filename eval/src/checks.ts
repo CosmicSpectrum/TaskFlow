@@ -1,4 +1,5 @@
 /** Layer 1 of the judging (D12): deterministic checks done by code. */
+import { answer as answering } from '@kb/core';
 import type { AskResponse } from '@kb/shared';
 
 import type { Expectation } from './questions.ts';
@@ -31,22 +32,6 @@ export type CitedVersions = ReadonlyMap<string, CitedVersion | null>;
 /** Everything the user reads: the answer text (or decline message) and the "not covered" part. */
 export function answerText(answer: Pick<AskResponse, 'answer' | 'missingPart'>): string {
   return answer.missingPart ? `${answer.answer}\n${answer.missingPart}` : answer.answer;
-}
-
-/** D7: quotes are compared after normalizing whitespace, Markdown symbols and case. */
-// TODO(B2): once B2 merges, check quotes with `answer.quoteAppearsIn` so both normalize the same way.
-export function normalizeForQuote(text: string): string {
-  return (
-    text
-      // [label](url) → label
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-      // list, heading and block-quote markers at the start of a line
-      .replace(/^\s*(?:[-+*]|\d+\.|#{1,6}|>)\s+/gm, '')
-      .replace(/[*_`~|]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .toLowerCase()
-  );
 }
 
 const withoutThousandsSeparators = (text: string) =>
@@ -111,10 +96,8 @@ function checkQuotes(answer: AskResponse, versions: CitedVersions): Failure[] {
     if (version.articleId !== citation.articleId) {
       return fail(`the cited version belongs to ${version.articleId}`);
     }
-    const quote = normalizeForQuote(citation.quote);
-    const found =
-      quote !== '' &&
-      [version.bodyMd, version.title].some((text) => normalizeForQuote(text).includes(quote));
+    // The system's own function (D7) over the same text it checks, so both judge a quote alike.
+    const found = answering.quoteAppearsIn(citation.quote, `${version.title}\n\n${version.bodyMd}`);
     return found ? [] : fail(`quote not found in the version: "${citation.quote}"`);
   });
 }

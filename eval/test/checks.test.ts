@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { checkAnswer, containsToken, normalizeForQuote } from '../src/checks.ts';
+import { checkAnswer, containsToken } from '../src/checks.ts';
 import { VERSION, answer, citation, declined, expectation, versions } from './helpers.ts';
 
 const names = (...args: Parameters<typeof checkAnswer>) => checkAnswer(...args).map((f) => f.check);
@@ -75,6 +75,13 @@ describe('checkAnswer', () => {
     expect(names(expectation(), answer(), other)).toEqual(['quotes']);
   });
 
+  // The normalization itself is core's (`answer.quoteAppearsIn`) and tested there.
+  it('matches quotes as the system does: Markdown, case and curly quotes do not count', () => {
+    const body = '## Limits\n\nThe **Standard** plan\u2019s limit:   `250` actions';
+    const reply = answer({ citations: [citation({ quote: "the standard plan's limit: 250" })] });
+    expect(names(expectation(), reply, versions({ ...VERSION, bodyMd: body }))).toEqual([]);
+  });
+
   it('accepts a quote of the title', () => {
     const reply = answer({ citations: [citation({ quote: 'monthly limits' })] });
     expect(names(expectation(), reply, versions())).toEqual([]);
@@ -101,16 +108,5 @@ describe('containsToken', () => {
     ['a 20% discount', '%', true],
   ])('%s contains %s: %s', (text, token, found) => {
     expect(containsToken(text, token)).toBe(found);
-  });
-});
-
-describe('normalizeForQuote', () => {
-  it('ignores whitespace, case and Markdown symbols', () => {
-    const body = '## Limits\n\n- **Standard:**   250 [actions](https://x.example)\n1. `Pro`';
-    expect(normalizeForQuote(body)).toBe('limits standard: 250 actions pro');
-  });
-
-  it('keeps hyphens and numbers inside the text', () => {
-    expect(normalizeForQuote('Top-right: 5,000 items')).toBe('top-right: 5,000 items');
   });
 });

@@ -1,12 +1,14 @@
 /**
- * The real system on real Postgres with fake models. The graphs and KB services are other builders'
- * code, so they are replaced here by small stand-ins; everything the eval itself does is real.
+ * The real core (intake, change graph, review, indexing, answer graph) on real Postgres, with
+ * scripted fake models. Only the model replies are made up.
  */
-import { noopLogger } from '@kb/core';
+import type { BaseMessage } from '@langchain/core/messages';
+import { type changes, noopLogger } from '@kb/core';
 import {
+  ScriptedChatModel,
+  type StructuredReply,
   createFakeModelProvider,
   fixedClock,
-  publishVersionFixture,
   testConfig,
 } from '@kb/core/testing';
 import {
@@ -15,21 +17,16 @@ import {
   articleVersions,
   articles,
   createDb,
-  productChanges,
+  proposals,
 } from '@kb/db';
 import { count, eq, isNull } from '@kb/db/orm';
 import { type TestDatabase, startTestDatabase } from '@kb/db/testing';
-import type { Proposal } from '@kb/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { loadChanges } from '../src/changes.ts';
-import {
-  type CoreServices,
-  assertSafeEvalDatabase,
-  createCoreSystem,
-  sandboxUrl,
-} from '../src/core-system.ts';
-import { answer } from './helpers.ts';
+import { checkAnswer } from '../src/checks.ts';
+import { assertSafeEvalDatabase, createCoreSystem, sandboxUrl } from '../src/core-system.ts';
+import { expectation } from './helpers.ts';
 
 describe('database safety', () => {
   it('refuses to erase the application database', () => {
@@ -56,6 +53,86 @@ describe('database safety', () => {
   });
 });
 
+const promptText = (messages: BaseMessage[]) => messages.map((m) => m.text).join('\n');
+
+/** A fake model that answers every call from the prompt it is given. */
+const scripted = (reply: (prompt: string) => StructuredReply) =>
+  new ScriptedChatModel({
+    responses: [(messages) => reply(promptText(messages))],
+    repeatLast: true,
+  });
+
+/** The number the answer graph's prompt gave to an article. */
+const sourceNumber = (prompt: string, articleId: string) =>
+  Number(new RegExp(`<source n="(\\d+)" article="${articleId}"`).exec(prompt)?.[1] ?? 0);
+
+const NEW_LINE = '**Standard:** 1,500 actions per month';
+
+function normalized(correctsChangeId: string | null): changes.NormalizedChange {
+  return {
+    title: 'Higher monthly automation limits',
+    changeType: 'update',
+    summary: 'The Standard plan limit rises.',
+    facts: ['The Standard plan includes 1,500 automation actions per month.'],
+    features: ['automations'],
+    renames: [],
+    plans: ['Standard'],
+    limitsChanged: [{ plan: 'Standard', limit: 'actions per month', from: '250', to: '1,500' }],
+    effectiveDates: [{ date: '2026-12-01', what: 'new limits apply' }],
+    searchQueries: ['automation actions monthly limits'],
+    correctsChangeId,
+  };
+}
+
+/** Both graphs, deciding that only kb-024 is affected: its Standard limit becomes 1,500. */
+function fakeModels() {
+  return createFakeModelProvider({
+    chat: {
+      normalize: scripted((prompt) =>
+        normalized(prompt.includes('Correction to') ? 'CHG-001' : null),
+      ),
+      screen: scripted((prompt) =>
+        /^id: kb-024$/m.test(prompt)
+          ? { how: 'contradicts', evidenceQuote: '250 actions per month', reason: 'old limit' }
+          : { how: 'unrelated', evidenceQuote: '', reason: 'about something else' },
+      ),
+      plan: scripted(() => ({
+        actions: [
+          {
+            type: 'update',
+            articleId: 'kb-024',
+            title: null,
+            category: null,
+            replacementArticleId: null,
+            changeQuote: 'monthly automation and integration action limits are increasing',
+            rationale: 'kb-024 states the old limit.',
+          },
+        ],
+      })),
+      draft: scripted(() => ({
+        edits: [
+          { find: '**Standard:** 250 actions per month', replace: NEW_LINE, reason: 'new limit' },
+        ],
+      })),
+      grade: scripted((prompt) => ({
+        questionType: 'support',
+        grades: [
+          { source: sourceNumber(prompt, 'kb-024'), relevant: true, answers: 'the question' },
+        ],
+      })),
+      answer: scripted((prompt) => ({
+        status: 'answered',
+        answer: 'The Standard plan includes 1,500 actions per month [1].',
+        citations: [
+          { source: sourceNumber(prompt, 'kb-024'), quote: 'Standard: 1,500 actions per month' },
+        ],
+        missingPart: null,
+      })),
+      verify: scripted(() => ({ supported: true, unsupportedClaims: [] })),
+    },
+  });
+}
+
 describe('core system', () => {
   let database: TestDatabase;
   beforeAll(async () => {
@@ -65,58 +142,15 @@ describe('core system', () => {
     await database.stop();
   });
 
-  const calls: string[] = [];
-  const services: CoreServices = {
-    answerQuestion: (_deps, request) => {
-      calls.push(`ask ${request.question}`);
-      return Promise.resolve(answer());
-    },
-    async ingestFeedItems(deps, items) {
-      for (const item of items) {
-        calls.push(`ingest ${item.changeId}`);
-        await deps.db.insert(productChanges).values({
-          source: 'feed',
-          externalId: item.changeId,
-          description: item.description,
-          publishedAt: new Date(item.publishedAt),
-        });
-      }
-      return { inserted: items.map((i) => i.changeId), skipped: [] };
-    },
-    async processChange(deps, changeId) {
-      const [change] = await deps.db
-        .select()
-        .from(productChanges)
-        .where(eq(productChanges.id, changeId));
-      calls.push(`process ${change?.externalId}`);
-      return { status: 'proposed', proposalIds: ['p1'], droppedDrafts: [] };
-    },
-    listProposals: (_deps, query) => {
-      calls.push(`list ${query.status}`);
-      const proposal = { id: 'p1', type: 'update', article: { id: 'kb-024' } };
-      return Promise.resolve({ items: [proposal as Proposal] });
-    },
-    async acceptProposal(deps, proposalId) {
-      calls.push(`accept ${proposalId}`);
-      await publishVersionFixture(
-        // Without embeddings, as a real accept (C14).
-        { ...deps, models: createFakeModelProvider({ configured: false }) },
-        { articleId: 'kb-024', replace: [['250 actions', '1,500 actions']] },
-      );
-      return {} as Proposal;
-    },
-  };
-
   const evalUrl = () => database.url.replace('knowledge_brain_test', 'kb_eval');
 
-  async function system(overrides: CoreServices = services) {
+  async function system() {
     return createCoreSystem({
       config: testConfig({ env: { EVAL_DATABASE_URL: evalUrl() } }),
-      models: createFakeModelProvider(),
+      models: fakeModels(),
       clock: fixedClock(),
       logger: noopLogger,
       feed: await loadChanges(DEFAULT_DATA_DIR),
-      services: overrides,
     });
   }
 
@@ -134,56 +168,56 @@ describe('core system', () => {
     expect((await database.db.select({ n: count() }).from(articles))[0]?.n).toBe(0);
   });
 
-  it('applies changes in order, accepts what is pending and re-indexes', async () => {
+  it('applies a change and its correction, accepts, re-indexes and answers from it', async () => {
     const sandbox = await (await system()).openSandbox();
-    calls.length = 0;
-
     const applied = await sandbox.applyChanges(['CHG-001', 'CHG-004']);
 
-    expect(calls).toEqual([
-      'ingest CHG-001',
-      'process CHG-001',
-      'ingest CHG-004',
-      'process CHG-004',
-      'list pending',
-      'accept p1',
-    ]);
     expect(applied.changes.map((c) => [c.changeId, c.status, c.proposals])).toEqual([
       ['CHG-001', 'proposed', 1],
       ['CHG-004', 'proposed', 1],
     ]);
-    expect(applied.accepted).toEqual([{ proposalId: 'p1', type: 'update', articleId: 'kb-024' }]);
+    // The correction superseded the first proposal, so only its own is accepted.
+    expect(applied.accepted.map((p) => [p.type, p.articleId])).toEqual([['update', 'kb-024']]);
     expect(applied.notAccepted).toEqual([]);
+
+    const reply = await sandbox.ask('How many actions does the Standard plan include?');
+    const cited = new Map(
+      await Promise.all(
+        reply.citations.map(
+          async (c) => [c.versionId, await sandbox.getVersion(c.versionId)] as const,
+        ),
+      ),
+    );
+    const after = expectation({ requiresUpdatedCitation: true, forbiddenTokens: ['1,000'] });
+    expect(checkAnswer(after, reply, cited)).toEqual([]);
+    expect([...cited.values()].map((v) => v?.versionNo)).toEqual([2]);
+
+    const db = createDb(evalUrl());
+    try {
+      const statuses = await db.select({ status: proposals.status }).from(proposals);
+      expect(statuses.map((p) => p.status).sort()).toEqual(['accepted', 'superseded']);
+      const unembedded = await db
+        .select({ n: count() })
+        .from(articleChunks)
+        .where(isNull(articleChunks.embedding));
+      expect(unembedded[0]?.n).toBe(0);
+    } finally {
+      await db.$client.end();
+    }
     await expect(sandbox.applyChanges(['CHG-999'])).rejects.toThrow(/CHG-999/);
     await sandbox.close();
   });
 
-  it('lists a proposal that cannot be accepted and accepts the others', async () => {
-    const outdated = { id: 'old', type: 'update', article: { id: 'kb-030' } };
-    const fine = { id: 'p1', type: 'update', article: { id: 'kb-024' } };
-    const sandbox = await (
-      await system({
-        ...services,
-        listProposals: () => Promise.resolve({ items: [outdated, fine] as Proposal[] }),
-        acceptProposal: (deps, id, request) =>
-          id === 'old'
-            ? Promise.reject(new Error('kb-030 has changed since drafting'))
-            : services.acceptProposal(deps, id, request),
-      })
-    ).openSandbox();
-
-    const applied = await sandbox.applyChanges(['CHG-001']);
+  it('lists a proposal that became outdated and accepts the other', async () => {
+    const sandbox = await (await system()).openSandbox();
+    // Two unrelated changes, both drafted against version 1 of kb-024.
+    const applied = await sandbox.applyChanges(['CHG-001', 'CHG-002']);
     await sandbox.close();
 
-    expect(applied.accepted.map((p) => p.proposalId)).toEqual(['p1']);
-    expect(applied.notAccepted).toEqual([
-      {
-        proposalId: 'old',
-        type: 'update',
-        articleId: 'kb-030',
-        error: 'kb-030 has changed since drafting',
-      },
-    ]);
+    expect(applied.accepted).toHaveLength(1);
+    expect(applied.notAccepted).toHaveLength(1);
+    expect(applied.notAccepted[0]).toMatchObject({ type: 'update', articleId: 'kb-024' });
+    expect(applied.notAccepted[0]?.error).toMatch(/kb-024|changed|outdated|version/i);
   });
 
   it('starts from the untouched seed again and reads cited versions', async () => {

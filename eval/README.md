@@ -40,6 +40,8 @@ system crashing.
 - **q14, q15:** ask → submit the CSV changes one by one and run the change graph for each → accept
   every pending proposal → re-index → ask again in a new conversation. A proposal that cannot be
   accepted (for example an outdated one) is listed in the report and the run goes on.
+  A change that fails to process (for example an unusable model reply) is not retried, unlike in the
+  worker: the question fails with `system_error`.
 
 ## How an answer is judged
 
@@ -53,7 +55,7 @@ A question passes only if **every** check of **every** turn passes.
 | `decline_reason`  | declined for a reason that is not accepted (q13 accepts `injection` or `off_topic`)    |
 | `citations`       | a `must_cite` group is not cited (any article of the group counts), or a decline cites |
 | `updated_version` | after a product change, a required group is only cited at its seed version             |
-| `quotes`          | a quote is not in the cited version (ignoring case, whitespace and Markdown symbols)   |
+| `quotes`          | a quote is not in the cited version, by the system's own `answer.quoteAppearsIn`       |
 | `forbidden_token` | the answer contains one of the question's `forbidden_tokens`                           |
 
 ### Layer 2: LLM judge (`MODEL_JUDGE`)

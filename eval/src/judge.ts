@@ -1,10 +1,10 @@
 /** Layer 2 of the judging (D12): an LLM grades facts, forbidden claims and faithfulness. */
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
-import { type ModelProvider, TraceRecorder } from '@kb/core';
+import { type ModelProvider, TraceRecorder, answer as answering } from '@kb/core';
 import type { AskResponse, Trace } from '@kb/shared';
 import { z } from 'zod';
 
-import { type Failure, answerText, normalizeForQuote } from './checks.ts';
+import { type Failure, answerText } from './checks.ts';
 import { JUDGE_SYSTEM_PROMPT, judgeUserMessage } from './prompts/judge.ts';
 import type { Expectation } from './questions.ts';
 
@@ -67,7 +67,7 @@ export function toJudgement(request: JudgeRequest, output: JudgeOutput): Judgeme
       evidence: verdict.evidence,
     }),
   );
-  const haystack = normalizeForQuote(answerText(answer));
+  const text = answerText(answer);
   const quoted = [
     ...facts.filter((f) => f.verdict !== 'missing'),
     ...forbidden.filter((f) => f.asserted),
@@ -78,7 +78,7 @@ export function toJudgement(request: JudgeRequest, output: JudgeOutput): Judgeme
     unsupportedClaims: answer.outcome === 'declined' ? null : output.unsupportedClaims,
     unverifiedEvidence: quoted
       .map((v) => v.evidence)
-      .filter((e) => e === '' || !haystack.includes(normalizeForQuote(e))),
+      .filter((e) => !answering.quoteAppearsIn(e, text)),
   };
 }
 

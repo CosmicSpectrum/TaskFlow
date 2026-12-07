@@ -24,23 +24,6 @@ import type { Config } from '@kb/shared';
 
 import type { EvalSystem, Sandbox } from './system.ts';
 
-/** The services the eval drives. Overridable so the flow can be tested without the graphs. */
-export interface CoreServices {
-  answerQuestion: typeof answer.answerQuestion;
-  ingestFeedItems: typeof intake.ingestFeedItems;
-  processChange: typeof changes.processChange;
-  listProposals: typeof kb.listProposals;
-  acceptProposal: typeof kb.acceptProposal;
-}
-
-const CORE_SERVICES: CoreServices = {
-  answerQuestion: answer.answerQuestion,
-  ingestFeedItems: intake.ingestFeedItems,
-  processChange: changes.processChange,
-  listProposals: kb.listProposals,
-  acceptProposal: kb.acceptProposal,
-};
-
 const REVIEWER = 'eval';
 
 const databaseName = (url: string) => decodeURIComponent(new URL(url).pathname.slice(1));
@@ -79,11 +62,10 @@ export interface CoreSystemOptions {
   clock: Clock;
   logger: Logger;
   feed: readonly intake.FeedItem[];
-  services?: CoreServices;
 }
 
 export function createCoreSystem(options: CoreSystemOptions): EvalSystem {
-  const { config, models, clock, logger, feed, services = CORE_SERVICES } = options;
+  const { config, models, clock, logger, feed } = options;
   assertSafeEvalDatabase(config);
 
   return {
@@ -101,19 +83,15 @@ export function createCoreSystem(options: CoreSystemOptions): EvalSystem {
         await db.$client.end();
         throw error;
       }
-      return createSandbox(deps, feed, services);
+      return createSandbox(deps, feed);
     },
   };
 }
 
-function createSandbox(
-  deps: CoreDeps,
-  feed: readonly intake.FeedItem[],
-  services: CoreServices,
-): Sandbox {
+function createSandbox(deps: CoreDeps, feed: readonly intake.FeedItem[]): Sandbox {
   const { db } = deps;
   return {
-    ask: (question, conversationId) => services.answerQuestion(deps, { question, conversationId }),
+    ask: (question, conversationId) => answer.answerQuestion(deps, { question, conversationId }),
 
     async getVersion(versionId) {
       const [version] = await db
@@ -134,13 +112,13 @@ function createSandbox(
       for (const changeId of changeIds) {
         const item = feed.find((f) => f.changeId === changeId);
         if (!item) throw new Error(`${changeId} is not in the product changes file`);
-        await services.ingestFeedItems(deps, [item]);
+        await intake.ingestFeedItems(deps, [item]);
         const [stored] = await db
           .select({ id: productChanges.id })
           .from(productChanges)
           .where(and(eq(productChanges.source, 'feed'), eq(productChanges.externalId, changeId)));
         if (!stored) throw new Error(`${changeId} was not stored`);
-        const result = await services.processChange(deps, stored.id);
+        const result = await changes.processChange(deps, stored.id);
         processed.push({
           changeId,
           status: result.status,
@@ -149,7 +127,7 @@ function createSandbox(
         });
       }
 
-      const { items } = await services.listProposals(deps, { status: 'pending' });
+      const { items } = await kb.listProposals(deps, { status: 'pending' });
       const accepted = [];
       const notAccepted = [];
       for (const proposal of items) {
@@ -159,7 +137,7 @@ function createSandbox(
           articleId: proposal.article?.id ?? null,
         };
         try {
-          await services.acceptProposal(deps, proposal.id, {
+          await kb.acceptProposal(deps, proposal.id, {
             reviewer: REVIEWER,
             reason: undefined,
           });
