@@ -299,15 +299,16 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline, BeforeEachScenar
       Then(
         'the plan and draft steps receive the lesson as a reviewer rule that must be followed',
         () => {
-          const prompts = [
-            ...run.models.model('plan').calls.map(promptText),
-            ...run.models.model('draft').calls.map(promptText),
-          ];
-          expect(prompts).toHaveLength(3);
-          for (const prompt of prompts) {
-            expect(prompt).toContain(
-              `Reviewer rules (must follow):\n<reviewer_rules>\n#1 ${rule}\n</reviewer_rules>`,
-            );
+          const rules = `<reviewer_rules>\n#1 ${rule}\n</reviewer_rules>`;
+          const plans = run.models.model('plan').calls.map(promptText);
+          const drafts = run.models.model('draft').calls.map(promptText);
+          expect(plans).toHaveLength(1);
+          expect(drafts).toHaveLength(2);
+          for (const prompt of plans) expect(prompt).toContain(`Reviewer rules (must follow):\n${rules}`);
+          // Drafting applies a rule only where its "When …" condition fits the article (C20).
+          for (const prompt of drafts) {
+            expect(prompt).toContain('Apply a rule only if its condition clearly fits');
+            expect(prompt).toContain(`must keep stating it.\n${rules}`);
           }
         },
       );
