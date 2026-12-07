@@ -3,8 +3,11 @@ export { createModelProvider, type EmbeddingPurpose, type ModelProvider } from '
 export {
   LLM_MAX_RETRIES,
   MAX_RETRY_AFTER_MS,
+  geminiRetryDelayMs,
   onFailedLlmAttempt,
-  parseRetryDelayMs,
+  retryAfterHeaderMs,
+  retryAfterMsHeaderMs,
+  retryHintMs,
 } from './retry.ts';
 export {
   LLM_TASKS,

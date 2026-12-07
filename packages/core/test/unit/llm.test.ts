@@ -1,6 +1,6 @@
 import { parseConfig } from '@kb/shared';
 import type { ChatGoogleGenerativeAI } from '@langchain/google-genai';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import { LlmNotConfiguredError } from '../../src/errors.ts';
@@ -8,9 +8,13 @@ import {
   LLM_TASKS,
   createModelProvider,
   estimateTokens,
+  geminiRetryDelayMs,
+  MAX_RETRY_AFTER_MS,
   modelForTask,
   onFailedLlmAttempt,
-  parseRetryDelayMs,
+  retryAfterHeaderMs,
+  retryAfterMsHeaderMs,
+  retryHintMs,
   temperatureForTask,
   type LlmTask,
 } from '../../src/llm/index.ts';
@@ -88,29 +92,87 @@ describe('model factory', () => {
 });
 
 describe('retry policy', () => {
-  const statusError = (status: number, message = 'boom') =>
-    Object.assign(new Error(message), { status });
+  afterEach(() => vi.useRealTimers());
 
-  it('retries 429 and 5xx and network errors, stops on other 4xx', () => {
-    expect(() => onFailedLlmAttempt(statusError(429))).not.toThrow();
-    expect(() => onFailedLlmAttempt(statusError(503))).not.toThrow();
-    expect(() => onFailedLlmAttempt(new Error('fetch failed'))).not.toThrow();
-    expect(() => onFailedLlmAttempt(statusError(400))).toThrow();
-    expect(() => onFailedLlmAttempt(statusError(403))).toThrow();
+  /** The same status in the shapes SDKs use: `status` (Anthropic/OpenAI), string, `statusCode`, `response.status`. */
+  const shapes = (status: number) => [
+    Object.assign(new Error('boom'), { status }),
+    Object.assign(new Error('boom'), { status: String(status) }),
+    Object.assign(new Error('boom'), { statusCode: status }),
+    Object.assign(new Error('boom'), { response: { status } }),
+  ];
+  const retries = (error: Error) => expect(() => onFailedLlmAttempt(error)).not.toThrow();
+  const stops = (error: Error) => expect(() => onFailedLlmAttempt(error)).toThrow(error);
+  const withHeaders = (headers: unknown, status = 429) =>
+    Object.assign(new Error('rate limited'), { status, headers });
+
+  it.each([408, 409, 429, 500, 502, 503, 504, 529])('retries %i', (status) => {
+    for (const error of shapes(status)) retries(error);
   });
 
-  it('reads the status from a Gemini error message and honours its retry hint', () => {
-    const error = new Error(
-      '[GoogleGenerativeAI Error]: Error fetching: [429 Too Many Requests] Quota exceeded. Please retry in 7.2s.',
-    );
-    expect(parseRetryDelayMs(error)).toBe(7200);
-    onFailedLlmAttempt(error);
-    expect((error as { retryAfterMs?: number }).retryAfterMs).toBe(7200);
+  it.each([400, 401, 403, 404, 413, 422])('stops on %i', (status) => {
+    for (const error of shapes(status)) stops(error);
   });
 
-  it('gives up when the provider asks to wait more than a minute', () => {
-    const error = Object.assign(new Error('Please retry in 3600s'), { status: 429 });
-    expect(() => onFailedLlmAttempt(error)).toThrow();
+  it('retries network errors without a status, stops on aborts', () => {
+    retries(new Error('fetch failed'));
+    stops(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }));
+    stops(new Error('AbortError: cancelled'));
+  });
+
+  it('reads the status from a Gemini error message', () => {
+    retries(new Error('[GoogleGenerativeAI Error]: [503 Service Unavailable] overloaded'));
+    stops(new Error('[GoogleGenerativeAI Error]: [400 Bad Request] API key not valid'));
+  });
+
+  it('reads retry-after in seconds from plain, Headers and response.headers shapes', () => {
+    expect(retryAfterHeaderMs(withHeaders({ 'retry-after': '5' }))).toBe(5000);
+    expect(retryAfterHeaderMs(withHeaders({ 'Retry-After': 2.5 }))).toBe(2500);
+    expect(retryAfterHeaderMs(withHeaders(new Headers({ 'Retry-After': '7' })))).toBe(7000);
+    const nested = Object.assign(new Error('x'), { response: { headers: { 'retry-after': '3' } } });
+    expect(retryAfterHeaderMs(nested)).toBe(3000);
+    expect(retryAfterHeaderMs(new Error('no headers'))).toBeUndefined();
+  });
+
+  it('reads retry-after as an HTTP date', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-07T12:00:00Z') });
+    const header = { 'retry-after': 'Mon, 07 Dec 2026 12:00:30 GMT' };
+    expect(retryAfterHeaderMs(withHeaders(header))).toBe(30_000);
+    const past = { 'retry-after': 'Mon, 07 Dec 2026 11:00:00 GMT' };
+    expect(retryAfterHeaderMs(withHeaders(past))).toBe(0);
+  });
+
+  it('reads retry-after-ms', () => {
+    expect(retryAfterMsHeaderMs(withHeaders({ 'retry-after-ms': '1500' }))).toBe(1500);
+    expect(retryAfterMsHeaderMs(withHeaders(new Headers({ 'retry-after-ms': '250' })))).toBe(250);
+  });
+
+  it("reads Gemini's hint from the message and from errorDetails", () => {
+    const message = new Error('[429 Too Many Requests] Quota exceeded. Please retry in 7.2s.');
+    expect(geminiRetryDelayMs(message)).toBe(7200);
+    const details = Object.assign(new Error('[429 Too Many Requests] Quota exceeded'), {
+      errorDetails: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '23s' }],
+    });
+    expect(geminiRetryDelayMs(details)).toBe(23_000);
+  });
+
+  it('waits at least the longest hint, on any retryable status', () => {
+    const error = withHeaders({ 'retry-after': '2', 'retry-after-ms': '4500' }, 503);
+    expect(retryHintMs(error)).toBe(4500);
+    retries(error);
+    expect((error as { retryAfterMs?: number }).retryAfterMs).toBe(4500);
+
+    const gemini = new Error('[429 Too Many Requests] Please retry in 7.2s.');
+    retries(gemini);
+    expect((gemini as { retryAfterMs?: number }).retryAfterMs).toBe(7200);
+  });
+
+  it('stops when a hint is longer than MAX_RETRY_AFTER_MS', () => {
+    const seconds = String(MAX_RETRY_AFTER_MS / 1000 + 1);
+    stops(withHeaders({ 'retry-after': seconds }, 503));
+    stops(withHeaders({ 'retry-after-ms': String(MAX_RETRY_AFTER_MS + 1) }));
+    stops(Object.assign(new Error('Please retry in 3600s'), { status: 429 }));
+    retries(withHeaders({ 'retry-after': String(MAX_RETRY_AFTER_MS / 1000) }));
   });
 });
 

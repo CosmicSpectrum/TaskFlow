@@ -29,9 +29,15 @@ Every LLM call belongs to one **task**; the task picks the model and its optiona
   model variable (table above). Unset = no temperature is passed, so the provider default applies
   (Google recommends the default for Gemini 3+).
 - **Retries:** LangChain's built-in `AsyncCaller` (p-retry, exponential backoff 1 s, 2 s, 4 s, 8 s with
-  random jitter ×[1, 2), 4 retries). We only replace its failure classifier (`retry.ts`): 429 and 5xx
-  and network errors retry, honouring Gemini's "retry in Ns" hint (up to 60 s); other 4xx fail fast.
-  The default classifier gives up on Gemini 429s because they carry no `Retry-After` header.
+  random jitter ×[1, 2), 4 retries). We only replace its failure classifier (`retry.ts`), which is
+  provider-neutral and decides by HTTP status (`status`, `statusCode`, `response.status`, or Gemini's
+  "[429 …]" message):
+  - Retry: 408, 409, 429, every 5xx (incl. Anthropic's 529 "overloaded"), network errors (no status).
+  - Fail fast: every other 4xx (bad request, auth, not found) and aborts.
+  - Retry hints: `retry-after` (seconds or HTTP date), `retry-after-ms`, and Gemini's body hint
+    ("Please retry in 23.4s" / `retryDelay`). The longest becomes the minimum wait, on any retryable
+    status; a hint over 60 s fails instead. LangChain's default classifier misses Gemini's body hint
+    and gives up on such 429s.
 - **Token usage:** run model calls inside a `TraceRecorder` step and pass `step.config` to `invoke`; a
   callback sums `usage_metadata` (works through `withStructuredOutput`).
 - **Token estimates** (`estimateTokens`, ~4 chars per token) are for budgets only (chunk cap, history
