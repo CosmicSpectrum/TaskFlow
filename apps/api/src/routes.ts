@@ -23,11 +23,15 @@ export type SharedDeps = Omit<CoreDeps, 'logger'>;
 
 export function registerRoutes(app: FastifyInstance, shared: SharedDeps): void {
   const { config } = shared;
-  const options = routeOptions(config);
+  const options = routeOptions(app, config);
 
   for (const name of Object.keys(API_ROUTES) as RouteName[]) {
     const contract: RouteContract = API_ROUTES[name];
-    // `Handlers` already ties each handler to its route's types; the loop cannot express that.
+    // Two casts below, because TypeScript cannot follow which route `name` is inside a loop:
+    // 1. the handler: safe because `Handlers` has already type-checked each handler against its own
+    //    route, and `handlers[name]` only ever serves route `name`;
+    // 2. its input: safe because Fastify has validated and parsed params, query and body with the
+    //    schemas of that same route before the handler runs.
     const handler = handlers[name] as (
       deps: CoreDeps,
       input: RouteInput<RouteName>,
@@ -51,10 +55,20 @@ export function registerRoutes(app: FastifyInstance, shared: SharedDeps): void {
 }
 
 /** Per-route settings. Routes without a rate limit here share the per-IP default one. */
-function routeOptions(config: Config): Partial<Record<RouteName, RouteShorthandOptions>> {
+function routeOptions(
+  app: FastifyInstance,
+  config: Config,
+): Partial<Record<RouteName, RouteShorthandOptions>> {
+  // Manual changes and regenerations both queue LLM work in the worker and draw from one budget
+  // (C16). One limiter instance means one counter; `rateLimit: false` keeps the default one off.
+  const changes: RouteShorthandOptions = {
+    config: { rateLimit: false },
+    onRequest: app.rateLimit({ max: config.RATE_LIMIT_CHANGES_PER_MIN }),
+  };
   return {
     ask: { config: { rateLimit: { max: config.RATE_LIMIT_ASK_PER_MIN } } },
-    createChange: { config: { rateLimit: { max: config.RATE_LIMIT_CHANGES_PER_MIN } } },
+    createChange: changes,
+    regenerateProposal: changes,
     // The 10s healthcheck would otherwise flood the logs.
     health: { logLevel: 'warn' },
   };
