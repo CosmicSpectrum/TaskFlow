@@ -262,6 +262,12 @@ describe('Config', () => {
     expect(config.LANGSMITH_TRACING).toBe(true);
   });
 
+  it('trusts one proxy hop by default; 0 disables it', () => {
+    expect(parseConfig({}).TRUST_PROXY_HOPS).toBe(1);
+    expect(parseConfig({ TRUST_PROXY_HOPS: '0' }).TRUST_PROXY_HOPS).toBe(0);
+    expect(() => parseConfig({ TRUST_PROXY_HOPS: 'true' })).toThrow(/TRUST_PROXY_HOPS/);
+  });
+
   it('fails fast when EMBEDDING_DIMENSIONS does not match the migrations', () => {
     expect(() => parseConfig({ EMBEDDING_DIMENSIONS: '1536' })).toThrow(/EMBEDDING_DIMENSIONS/);
   });

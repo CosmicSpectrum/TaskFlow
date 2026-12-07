@@ -56,6 +56,12 @@ export const ConfigSchema = z.object({
   RATE_LIMIT_ASK_PER_MIN: positiveInt.default(10),
   RATE_LIMIT_CHANGES_PER_MIN: positiveInt.default(5),
   RATE_LIMIT_DEFAULT_PER_MIN: positiveInt.default(300),
+  /**
+   * Reverse proxies in front of the api, trusted for the client IP (see `buildApp`). 1 = nginx in
+   * docker compose (or the Vite dev proxy): the client IP for rate limits comes from the last
+   * X-Forwarded-For entry it appends. 0 = no proxy: use the socket address.
+   */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
 
   // --- Chat context window (D7)
   CHAT_HISTORY_TURNS: z.coerce.number().int().min(0).default(3),

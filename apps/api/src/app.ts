@@ -23,10 +23,17 @@ export interface AppDeps {
  *
  * Runtime skeleton (step 0f): only `/health` and `/api/status`. Routes, OpenAPI, helmet, CORS, rate
  * limits and error mapping are added in Wave 1 (B5).
+ *
+ * Client IP (per-IP rate limits key on `request.ip`): trust exactly TRUST_PROXY_HOPS proxies, counted
+ * from the socket (default 1: nginx), never `true`. `request.ip` is then the address the outermost
+ * trusted proxy saw, and a client cannot pick its own IP with an X-Forwarded-For header. Written as a
+ * function because Fastify ignores a numeric `trustProxy`. Only sound while the api is reachable
+ * through those proxies alone (compose publishes only nginx).
  */
 export function buildApp({ config, db }: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: { level: config.LOG_LEVEL },
+    trustProxy: (_address, hop) => hop < config.TRUST_PROXY_HOPS,
   });
 
   // Liveness + DB ping for Docker healthchecks. Logged at warn only, so the 10s probe stays quiet.
