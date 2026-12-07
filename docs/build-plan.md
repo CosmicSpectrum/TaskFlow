@@ -41,7 +41,7 @@ Dependency direction: `web → shared` · `api, worker, eval → core → db, sh
 | 0e. `packages/core` skeleton | Folder layout, typed interfaces + stubs for every module, `llm/` model factory + fake models, `queue/` interface, `indexing/` + `retrieval/` implemented (everything else depends on them) |
 | 0f. Runtime skeleton | Dockerfiles (multi-stage, non-root), `docker-compose.yml` (db, migrate, api, worker, web, changelog-mock), app entrypoints that boot |
 
-Merged to `main` via PR after your review. Everything after this branches from it.
+Lands as **one baseline PR**, reviewed by Claude (code review + fixes); the user doesn't review Wave 0 line by line. Everything after this branches from it. Builder PRs (Wave 1+) are reviewed by Claude and the user together.
 
 ### Wave 1 — Parallel builders
 
@@ -70,6 +70,18 @@ I write the brief (screens, flows, data per screen, states, antd constraint); yo
 ### Wave 3 — Integration and delivery (in this session)
 
 `docker compose up` end to end, run the eval, fix what breaks, README (from decisions.md + open points), demo video script from the Gherkin specs, then polish.
+
+**Interview prep doc** (promised): code map, each core flow traced file by file, the ~10 most likely "change this live" requests with where each change goes, likely tough questions with short answers; then a rehearsal where the user makes 2–3 changes without Claude.
+Must explicitly cover the user's known gaps (from the mid-build self-assessment):
+- Embeddings and retrieval in depth, and the scale question (1,000 articles, 50 changes/week): retrieval, finding affected articles, cost, latency, reviewer workload.
+- A one-sentence "why, in my own words" for every tool approved without prior knowledge: pg-boss, Drizzle, Testcontainers, LangGraph, pgvector/HNSW, RRF, vitest-cucumber.
+- "How do you know it's good enough?": eval pass criteria and the cost of one eval run.
+- Framing habit: start answers from the requirement, reach for bigger tools (Kafka, autonomous agents) only when a requirement justifies them.
+
+**Pre-submission repo cleanup** (docs stay for now; decide at submission time):
+- Review every file under `docs/` and `specs/` for what reviewers should see. Likely keep: `decisions.md`, `data-model.md`, `specs/`. Decide on: `build-plan.md` (internal process), `design-brief-grok.md` (design process artifact).
+- Remove or rewrite internal process notes (builder/wave references, review workflow) that don't help a reviewer, and make sure README links only to files that remain.
+- Check git history for anything that shouldn't be public before flipping the repo to public (secrets scan already in CI).
 
 ## How builders run
 
