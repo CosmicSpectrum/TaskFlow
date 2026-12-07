@@ -1,4 +1,8 @@
 /** Worker entrypoint: `node dist/index.js` (container) or `pnpm dev` (watch mode from source). */
+import { writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import { createModelProvider, indexing } from '@kb/core';
 import { createDb } from '@kb/db';
 import { parseConfig } from '@kb/shared';
@@ -9,16 +13,24 @@ const logger = pino({ name: 'worker', level: config.LOG_LEVEL });
 const db = createDb(config.DATABASE_URL, { applicationName: 'worker' });
 const models = createModelProvider(config);
 
-// Keeps the process alive while idle. Wave 1 (B3) replaces this with the pg-boss queue (jobs,
-// feed poller, enqueueing changes waiting for AI).
-const idle = setInterval(() => {}, 60 * 60 * 1000);
+// Heartbeat for the docker compose healthcheck, which fails when the file is older than 30 s: the
+// file is rewritten every 10 s while the event loop is responsive. It also keeps the process alive
+// until Wave 1 (B3) adds the pg-boss queue (jobs, feed poller, enqueueing changes waiting for AI).
+const HEARTBEAT_FILE = path.join(tmpdir(), 'kb-worker-heartbeat');
+function beat(): void {
+  writeFile(HEARTBEAT_FILE, new Date().toISOString()).catch((error: unknown) => {
+    logger.warn({ err: error }, 'heartbeat write failed');
+  });
+}
+beat();
+const heartbeat = setInterval(beat, 10_000);
 
 let shuttingDown = false;
 async function shutdown(signal: NodeJS.Signals | 'error', code = 0): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info({ signal }, 'shutting down');
-  clearInterval(idle);
+  clearInterval(heartbeat);
   try {
     await db.$client.end();
   } catch (error) {

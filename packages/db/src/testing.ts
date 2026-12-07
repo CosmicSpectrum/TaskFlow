@@ -9,8 +9,9 @@ import { runMigrations } from './migrate.ts';
 
 export { resetDatabase } from './migrate.ts';
 
-/** Postgres 17 + pgvector, the same image as docker-compose and CI. */
-export const TEST_POSTGRES_IMAGE = 'pgvector/pgvector:pg17';
+/** Postgres 17 + pgvector: the exact image (tag + digest) of docker-compose.yml. Keep them in sync. */
+export const TEST_POSTGRES_IMAGE =
+  'pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd';
 
 export interface TestDatabase {
   /** Connection URL of the throwaway database. */

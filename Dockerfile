@@ -42,12 +42,14 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
       --filter "@kb/api..." --filter "@kb/worker..." --filter "@kb/changelog-mock..."
 
 # ---------------------------------------------------------------------------------------------
-# build: compile the Node services and the packages they use (tsc → dist/).
+# build: compile the Node services and the packages they use (tsc → dist/). Test helpers
+# (`@kb/core/testing`, `@kb/db/testing`) are deleted so they never reach the runtime image.
 FROM deps AS build
 COPY . .
 RUN pnpm --recursive \
       --filter "@kb/api..." --filter "@kb/worker..." --filter "@kb/changelog-mock..." \
-      run build
+      run build \
+ && rm -r packages/core/dist/testing packages/db/dist/testing.*
 
 # web-build: Vite production bundle.
 FROM deps AS web-build

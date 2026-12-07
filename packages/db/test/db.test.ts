@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { EMBEDDING_DIMENSIONS } from '@kb/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -15,7 +17,12 @@ import {
 import { asc, count, eq, sql } from '../src/orm.ts';
 import { runMigrations } from '../src/migrate.ts';
 import { loadSeedArticles, seedArticles } from '../src/seed.ts';
-import { resetDatabase, startTestDatabase, type TestDatabase } from '../src/testing.ts';
+import {
+  TEST_POSTGRES_IMAGE,
+  resetDatabase,
+  startTestDatabase,
+  type TestDatabase,
+} from '../src/testing.ts';
 
 let testDb: TestDatabase;
 
@@ -60,6 +67,11 @@ describe('migrations', () => {
       'questions',
       'review_lessons',
     ]);
+  });
+
+  it('runs on the same Postgres image as docker-compose.yml', async () => {
+    const compose = await readFile(new URL('../../../docker-compose.yml', import.meta.url), 'utf8');
+    expect(compose).toContain(`image: ${TEST_POSTGRES_IMAGE}`);
   });
 
   it('can run concurrently (advisory lock) and again without changes', async () => {

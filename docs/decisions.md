@@ -163,7 +163,7 @@ D15 (UI scope) is deferred: it is decided through the Grok designer brief writte
 - Gherkin `specs/*.feature` run inside Vitest via `vitest-cucumber` (one runner). Deterministic scenarios are executable; LLM-dependent ones are covered by the eval.
 - No coverage-percentage gate: test the critical logic thoroughly.
 - **Playwright UI end-to-end tests are out of the MVP and must be very visible in the README's "Areas to improve".**
-- Basic CI on PRs and pushes to main: frozen install, typecheck, lint, unit + integration tests (Postgres service), build, `docker compose build`. No LLM calls and no secrets in CI; the real eval is a manual workflow.
+- Basic CI on PRs and pushes to main: frozen install, typecheck, lint, unit + integration tests (Postgres via Testcontainers), build, `docker compose build`. No LLM calls and no secrets in CI; the real eval is a manual workflow.
 
 ### D14. Security — **Locked**
 
@@ -201,6 +201,21 @@ Gaps found while writing `specs/`, resolved by the user.
 - **C11. Temperature: model default (revises D12's "temperature 0").** Google recommends keeping Gemini 3+ at the default 1.0 (lower can cause looping / worse reasoning), and temperature 0 isn't truly deterministic on hosted models anyway. Consistency comes from zod-validated structured outputs, the verify/judge steps, exact-match edits, and the eval's `--repeat` stability check. Each model's temperature is an **optional config value** next to its model var (`MODEL_ANSWER_TEMPERATURE`, `MODEL_SCREEN_TEMPERATURE`, `MODEL_DRAFT_TEMPERATURE`, `MODEL_JUDGE_TEMPERATURE`); unset = provider default. Future-proofing only, in case the eval shows a reason to tune it. (Code change applied during the Wave 0 baseline review.)
 - **C12. Contract additions from the Grok design review.** `pendingProposals` on the article summary (library column + article banner), `versionNo` and `versionCreatedAt` on citations (source cards show "v3 · date"), `changesProcessing` on `/api/status` (header "agent working" indicator). Live per-change progress ("3 of 8 candidates checked") is skipped: not required. The web app is ported from Grok's React 18 + antd 5 code to our React 19 stack.
 - **Demo storyline approved:** CHG-001 proposals → reject kb-023 update with a reason → lesson → CHG-004 supersedes and applies the lesson → accept kb-024 → answer changes 250 → 1,500 with "updated since" citation.
+
+---
+
+## Scale notes (feed the README "Scale" section)
+
+Collected during design; the README's 1,000-articles / 50-changes-a-week section is built from these.
+
+- **Answer context is bounded regardless of article length:** retrieval returns chunks capped at 512 tokens, k = 8 → at most ~4k tokens of sources per answer.
+- **Screening long articles (decided 2026-12-07, not built):** the change graph screens whole candidate articles, which is fine for today's 100–170-word articles. If articles grow, screen only the passages that matched the change (search already returns them); drafting still reads the full article, but only for confirmed-affected ones.
+- **Recall first, precision second:** wide candidate pools (8 chunks / 10 articles, deep RRF lists) filtered by cheap LLM grading/screening; tune with the eval, add a reranker at scale.
+- **Vector search depth:** HNSW `ef_search` must be ≥ the candidate pool (fixed in Wave 0); revisit index parameters at millions of chunks.
+- **Queue:** pg-boss behind a `JobQueue` interface; swap for Kafka/SQS when there are many producers/consumers across services.
+- **Rate limits:** in-memory per API instance today; shared store (Redis) with multiple API instances.
+- **Learning loop at volume:** lesson de-duplication/merging (open point) before lessons crowd the top-k; fine-tuning only with far more feedback.
+- **Observability:** Langfuse/LangSmith and metrics (Prometheus/Grafana) in production.
 
 ---
 

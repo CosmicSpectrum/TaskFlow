@@ -17,23 +17,7 @@ jobs:
     name: Typecheck, lint, format, test, build
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: pgvector/pgvector:pg17
-        env:
-          POSTGRES_USER: kb
-          POSTGRES_PASSWORD: kb
-          POSTGRES_DB: knowledge_brain_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U kb -d knowledge_brain_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      # Throwaway CI database; not a secret.
-      DATABASE_URL: postgres://kb:kb@localhost:5432/knowledge_brain_test
+    # Integration tests start their own Postgres with Testcontainers (Docker is preinstalled).
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

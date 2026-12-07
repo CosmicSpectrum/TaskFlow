@@ -93,6 +93,17 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    # Healthy while the worker rewrites its heartbeat file (every 10 s; see apps/worker).
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "const s = require('node:fs').statSync('/tmp/kb-worker-heartbeat', { throwIfNoEntry: false }); process.exit(s && Date.now() - s.mtimeMs < 30000 ? 0 : 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
   # Serves the product changelog feed from data/ (the CSV is in the image). Gets no .env: no keys.
