@@ -39,23 +39,31 @@ export interface AnswerResult {
   citations: StoredCitation[];
 }
 
+/** A state field that each node replaces as a whole, starting at `initial`. */
+function replacedField<T>(initial: () => T) {
+  return Annotation<T>({ reducer: (_previous, next) => next, default: initial });
+}
+
 const AnswerState = Annotation.Root({
   question: Annotation<string>,
   /** Only the `rewrite` node reads this (D7). */
   history: Annotation<HistoryTurn[]>,
-  /** What every step after `rewrite` works from; the question as asked when there is no history. */
+  /**
+   * What every step after `rewrite` works from; the question as asked when there is no history.
+   * Set by `runAnswerGraph`: a default can't read `question`.
+   */
   standaloneQuestion: Annotation<string>,
   searchQuery: Annotation<string>,
-  searches: Annotation<number>,
-  retrieved: Annotation<Source[]>,
+  searches: replacedField<number>(() => 0),
+  retrieved: replacedField<Source[]>(() => []),
   /** Newest first: citation `source: n` is `relevant[n - 1]`. */
-  relevant: Annotation<RelevantSource[]>,
-  drafts: Annotation<number>,
-  draft: Annotation<AnswerDraft | null>,
+  relevant: replacedField<RelevantSource[]>(() => []),
+  drafts: replacedField<number>(() => 0),
+  draft: replacedField<AnswerDraft | null>(() => null),
   /** Why the last draft failed verification, given to the next one. */
-  feedback: Annotation<string | null>,
+  feedback: replacedField<string | null>(() => null),
   /** Set by the node that ends the run. */
-  result: Annotation<AnswerResult | null>,
+  result: replacedField<AnswerResult | null>(() => null),
 });
 type State = typeof AnswerState.State;
 
@@ -314,18 +322,12 @@ export async function runAnswerGraph(
   trace: TraceRecorder,
   input: { question: string; history: HistoryTurn[] },
 ): Promise<{ result: AnswerResult; standaloneQuestion: string }> {
+  // Both start as the question; `rewrite` replaces them when there is history.
   const final = await buildAnswerGraph(deps, trace).invoke({
     question: input.question,
     history: input.history,
     standaloneQuestion: input.question,
     searchQuery: input.question,
-    searches: 0,
-    retrieved: [],
-    relevant: [],
-    drafts: 0,
-    draft: null,
-    feedback: null,
-    result: null,
   });
   if (!final.result) throw new Error('answer graph ended without a result');
   return { result: final.result, standaloneQuestion: final.standaloneQuestion };
