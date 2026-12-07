@@ -10,12 +10,12 @@ embedding backfill and queues every change that was waiting for AI (C2).
 
 Defined in [`packages/core/src/queue/policies.ts`](../../packages/core/src/queue/policies.ts).
 
-| Job                   | Runs                         | Retries | Delay between attempts       | Time limit per attempt | After the final failure                                                           |
-| --------------------- | ---------------------------- | ------- | ---------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
-| `poll-feed`           | `intake.pollFeed`            | 0       | none: the next poll retries  | 60 s                   | Nothing is lost: the cursor did not move, so the next poll reads the same items.  |
-| `process-change`      | `changes.processChange` (B4) | 3       | from 30 s, doubling (jitter) | 30 min                 | The change becomes `failed` with the reason (see below).                          |
-| `extract-lesson`      | `lessons.extractLesson` (B4) | 3       | from 30 s, doubling (jitter) | 30 min                 | `dead-letter`. No lesson; the feedback stays on the proposal.                     |
-| `backfill-embeddings` | `indexing.backfill`          | 5       | from 30 s, doubling, ≤10 min | 15 min                 | `dead-letter`. Chunks stay keyword-searchable; the next write or restart retries. |
+| Job                   | Runs                    | Retries | Delay between attempts       | Time limit per attempt | After the final failure                                                           |
+| --------------------- | ----------------------- | ------- | ---------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
+| `poll-feed`           | `intake.pollFeed`       | 0       | none: the next poll retries  | 60 s                   | Nothing is lost: the cursor did not move, so the next poll reads the same items.  |
+| `process-change`      | `changes.processChange` | 3       | from 30 s, doubling (jitter) | 30 min                 | The change becomes `failed` with the reason (see below).                          |
+| `extract-lesson`      | `lessons.extractLesson` | 3       | from 30 s, doubling (jitter) | 30 min                 | `dead-letter`. No lesson; the feedback stays on the proposal.                     |
+| `backfill-embeddings` | `indexing.backfill`     | 5       | from 30 s, doubling, ≤10 min | 15 min                 | `dead-letter`. Chunks stay keyword-searchable; the next write or restart retries. |
 
 Delays are capped at 10 minutes. These retries sit on top of the per-call retries of the model client.
 

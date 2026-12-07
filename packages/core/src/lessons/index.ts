@@ -1,5 +1,5 @@
 /**
- * Learning loop (owner: B4, `core/lessons/`), D10 + C5 + C6.
+ * Learning loop (`core/lessons/`), D10 + C5 + C6.
  */
 import type { RunnableConfig } from '@langchain/core/runnables';
 import { articleVersions, lessonSources, productChanges, proposals, reviewLessons } from '@kb/db';

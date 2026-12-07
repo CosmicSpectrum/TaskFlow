@@ -13,6 +13,7 @@ import { type TestDatabase, resetDatabase, startTestDatabase } from '@kb/db/test
 import { afterAll, beforeAll, expect } from 'vitest';
 
 import { processChange } from '../../src/changes/index.ts';
+import { JOBS, kb } from '../../src/index.ts';
 import { backfill } from '../../src/indexing/index.ts';
 import { MAX_APPLIED_LESSONS, extractLesson } from '../../src/lessons/index.ts';
 import {
@@ -35,16 +36,14 @@ import {
   scriptChangeModels,
   updateAction,
 } from '../support/change-fixtures.ts';
+import { insertProposal } from '../support/kb-fixtures.ts';
 import { describeSpec, loadSpec } from './support/harness.ts';
 
 const feature = await loadSpec('learning-loop');
 
 /**
- * Step definitions for specs/learning-loop.feature. Unimplemented scenarios are reported as todo
- * (see specs/README.md, "Running the specs").
- *
- * Owners: B1 ("Rejections with a reason and edits queue lesson extraction, nothing else does");
- * B4 (lesson extraction, retrieval, compliance).
+ * Step definitions for specs/learning-loop.feature (see specs/README.md, "Running the specs"):
+ * review actions that queue lesson extraction, lesson extraction, retrieval and compliance.
  */
 
 let testDb: TestDatabase;
@@ -154,6 +153,69 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline, BeforeEachScenar
       reviewer = 'Dana';
     });
   });
+
+  ScenarioOutline(
+    'Rejections with a reason and edits queue lesson extraction, nothing else does',
+    ({ Given, When, Then }, { action, queued }) => {
+      let proposalId = '';
+      const reviewActions: Record<string, () => Promise<unknown>> = {
+        'rejects it with the reason "Tips shouldn\'t repeat plan limits."': () =>
+          kb.rejectProposal(deps, proposalId, {
+            reviewer,
+            reason: "Tips shouldn't repeat plan limits.",
+          }),
+        'rejects it without a reason': () =>
+          kb.rejectProposal(deps, proposalId, { reviewer, reason: undefined }),
+        'edits it and accepts': async () => {
+          const { proposed } = await kb.getProposal(deps, proposalId);
+          if (!proposed) throw new Error('the update proposal has no content');
+          const bodyMd = proposed.bodyMd.replace(
+            'your plan includes 1,000 automation actions per month',
+            "see 'Automation actions and monthly limits' for your plan's monthly actions",
+          );
+          expect(bodyMd).not.toBe(proposed.bodyMd);
+          return kb.acceptProposal(deps, proposalId, {
+            reviewer,
+            reason: undefined,
+            edited: { ...proposed, bodyMd },
+          });
+        },
+        'accepts it unchanged': () =>
+          kb.acceptProposal(deps, proposalId, { reviewer, reason: undefined }),
+      };
+      const expectedJobs: Record<string, { kind: 'rejected' | 'edited' } | null> = {
+        'is queued with feedback kind "rejected"': { kind: 'rejected' },
+        'is queued with feedback kind "edited"': { kind: 'edited' },
+        'is not queued': null,
+      };
+
+      Given('a pending CHG-001 proposal for kb-023', async () => {
+        await insertFeedChange(testDb.db, 'CHG-001', { status: 'proposed' });
+        proposalId = await insertProposal(testDb.db, {
+          change: 'CHG-001',
+          articleId: 'kb-023',
+          replace: [
+            [
+              'your plan includes 250 automation actions per month',
+              'your plan includes 1,000 automation actions per month',
+            ],
+          ],
+        });
+      });
+
+      When('Dana <action>', async () => {
+        await reviewActions[String(action)]!();
+      });
+
+      Then('lesson extraction <queued>', () => {
+        const expected = expectedJobs[String(queued)];
+        expect(expected).toBeDefined();
+        expect(deps.queue.jobsNamed(JOBS.extractLesson).map((j) => j.payload)).toEqual(
+          expected ? [{ proposalId, kind: expected.kind }] : [],
+        );
+      });
+    },
+  );
 
   Scenario('A lesson records where it came from', ({ Given, When, Then, And }) => {
     const rule = 'Point readers to the limits article instead of repeating plan limit numbers.';

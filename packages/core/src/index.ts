@@ -29,11 +29,9 @@ export {
   CoreError,
   LlmNotConfiguredError,
   NotFoundError,
-  NotImplementedError,
   NotPendingError,
   OutdatedError,
   isCoreError,
-  type Builder,
   type EntityKind,
 } from './errors.ts';
 export { createModelProvider, type LlmTask, type ModelProvider } from './llm/index.ts';

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect } from 'vitest';
 
 import { type ApplyEditsResult, applyEdits, processChange } from '../../src/changes/index.ts';
 import { toIsoDate } from '../../src/changes/prompts/format.ts';
+import { kb } from '../../src/index.ts';
 import { backfill } from '../../src/indexing/index.ts';
 import { type TestDeps, createTestDeps } from '../../src/testing/index.ts';
 import {
@@ -20,16 +21,14 @@ import {
   scriptChangeModels,
   updateAction,
 } from '../support/change-fixtures.ts';
+import { insertProposal } from '../support/kb-fixtures.ts';
 import { describeSpec, loadSpec } from './support/harness.ts';
 
 const feature = await loadSpec('proposals');
 
 /**
- * Step definitions for specs/proposals.feature. Unimplemented scenarios are reported as todo
- * (see specs/README.md, "Running the specs").
- *
- * Owners: B4 (change graph, validation, supersede on save); B1 ("Only pending proposals are
- * superseded by a correction": kb.markSupersededForChange).
+ * Step definitions for specs/proposals.feature (see specs/README.md, "Running the specs"): the change
+ * graph with scripted models, edit validation, and superseding by a correction.
  */
 
 let testDb: TestDatabase;
@@ -92,6 +91,66 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline, BeforeEachScenar
       expect(toIsoDate(deps.clock.now())).toBe('2026-12-07');
     });
   });
+
+  Scenario(
+    'Only pending proposals are superseded by a correction',
+    ({ Given, When, Then, And }) => {
+      let original = '';
+      const proposalIds: Record<string, string> = {};
+      const statusOf = async (articleId: string) =>
+        (await kb.getProposal(deps, proposalIds[articleId] ?? '')).status;
+
+      Given(
+        'CHG-001 has a pending proposal for kb-025, an accepted proposal for kb-024 and a rejected proposal for kb-023',
+        async () => {
+          original = await insertFeedChange(testDb.db, 'CHG-001', { status: 'proposed' });
+          for (const articleId of ['kb-023', 'kb-024', 'kb-025']) {
+            proposalIds[articleId] = await insertProposal(testDb.db, {
+              change: 'CHG-001',
+              articleId,
+              replace: [['250', '1,000']],
+            });
+          }
+          await kb.acceptProposal(deps, proposalIds['kb-024'] ?? '', {
+            reviewer: 'Dana',
+            reason: undefined,
+          });
+          await kb.rejectProposal(deps, proposalIds['kb-023'] ?? '', {
+            reviewer: 'Dana',
+            reason: "Tips shouldn't repeat plan limits.",
+          });
+        },
+      );
+
+      When('CHG-004 is recorded as superseding CHG-001', async () => {
+        // Intake links CHG-004 to the change it names; processing confirms the correction and
+        // supersedes in the same transaction that saves CHG-004's own results.
+        const correction = await insertFeedChange(testDb.db, 'CHG-004', {
+          supersedesChangeId: original,
+        });
+        const models = scriptChangeModels({
+          normalized: normalizedFor('CHG-004'),
+          affected: {},
+          plan: [],
+        });
+        await processChange(createTestDeps({ db: testDb.db, models }), correction);
+        const change = await kb.getChange(deps, correction);
+        expect(change.supersedes?.externalId).toBe('CHG-001');
+      });
+
+      Then('the kb-025 proposal becomes "superseded"', async () => {
+        expect(await statusOf('kb-025')).toBe('superseded');
+      });
+
+      And('the kb-024 proposal stays "accepted"', async () => {
+        expect(await statusOf('kb-024')).toBe('accepted');
+      });
+
+      And('the kb-023 proposal stays "rejected"', async () => {
+        expect(await statusOf('kb-023')).toBe('rejected');
+      });
+    },
+  );
 
   Scenario(
     'Proposals saved after their correction arrived are superseded on save',
