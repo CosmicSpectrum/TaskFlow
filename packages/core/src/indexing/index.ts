@@ -13,19 +13,18 @@ export {
   splitArticleBody,
 } from './chunker.ts';
 
-/** The version fields the indexer needs. */
+/** The version content the chunker needs. */
 export interface VersionToIndex {
-  articleId: string;
-  versionId: string;
   title: string;
   bodyMd: string;
   status: VersionStatus;
 }
 
-/** A chunk ready to be embedded and stored (`article_chunks` row without id / embedding). */
+/**
+ * A chunk ready to be embedded and stored. It carries no article or version id: the version may not
+ * exist yet when chunks are prepared, so `replaceChunks` attaches both.
+ */
 export interface PreparedChunk {
-  articleId: string;
-  versionId: string;
   ordinal: number;
   title: string;
   /** Always null since D7 was revised (no heading-aware splitting); the column stays for later. */
@@ -51,8 +50,6 @@ export async function prepareChunks(
   if (version.status !== 'active') return [];
   const pieces = await splitArticleBody(version.bodyMd, options);
   return pieces.map((content, ordinal) => ({
-    articleId: version.articleId,
-    versionId: version.versionId,
     ordinal,
     title: version.title,
     heading: null,
@@ -113,10 +110,10 @@ async function embedTexts(
 }
 
 /**
- * Replaces an article's chunks with `chunks` (all of `versionId`). For use INSIDE the transaction that
- * moves `articles.current_version_id` (accept, edit, rollback, archive), so retrieval switches to the
- * new version atomically. Pass `[]` for an archived version: its chunks are just deleted.
- * Chunks may be `PreparedChunk`s (embedding NULL) or `EmbeddedChunk`s.
+ * Replaces an article's chunks with `chunks`, stored as chunks of `versionId`. For use INSIDE the
+ * transaction that moves `articles.current_version_id` (accept, edit, rollback, archive), so retrieval
+ * switches to the new version atomically. Pass `[]` for an archived version: its chunks are just
+ * deleted. Chunks may be `PreparedChunk`s (embedding NULL) or `EmbeddedChunk`s.
  */
 export async function replaceChunks(
   tx: DbExecutor,
@@ -124,13 +121,6 @@ export async function replaceChunks(
   versionId: string,
   chunks: readonly (PreparedChunk | EmbeddedChunk)[],
 ): Promise<void> {
-  for (const chunk of chunks) {
-    if (chunk.articleId !== articleId || chunk.versionId !== versionId) {
-      throw new Error(
-        `replaceChunks: chunk ${chunk.ordinal} belongs to ${chunk.articleId}/${chunk.versionId}, expected ${articleId}/${versionId}`,
-      );
-    }
-  }
   await tx.delete(articleChunks).where(eq(articleChunks.articleId, articleId));
   if (chunks.length === 0) return;
   await tx.insert(articleChunks).values(

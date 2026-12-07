@@ -58,15 +58,7 @@ export async function publishVersionFixture(
   const title = input.title ?? base.title;
   const status = input.status ?? base.status;
 
-  // Chunk ids need the version id, so prepare with a placeholder and re-target inside the transaction.
-  const prepared = await prepareChunks({
-    articleId: input.articleId,
-    versionId: 'pending',
-    title,
-    bodyMd,
-    status,
-  });
-  const embedded = await embedChunks(deps, prepared);
+  const embedded = await embedChunks(deps, await prepareChunks({ title, bodyMd, status }));
 
   return db.transaction(async (tx) => {
     const [last] = await tx
@@ -99,12 +91,7 @@ export async function publishVersionFixture(
       .where(and(eq(articles.id, input.articleId), eq(articles.currentVersionId, base.id)))
       .returning({ id: articles.id });
     if (moved.length !== 1) throw new Error(`publishVersionFixture: ${input.articleId} moved on`);
-    await replaceChunks(
-      tx,
-      input.articleId,
-      inserted.id,
-      embedded.map((chunk) => ({ ...chunk, versionId: inserted.id })),
-    );
+    await replaceChunks(tx, input.articleId, inserted.id, embedded);
     return { versionId: inserted.id, versionNo, bodyMd };
   });
 }

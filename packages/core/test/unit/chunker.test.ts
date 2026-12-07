@@ -11,8 +11,6 @@ import { markdownBlocks } from '../../src/indexing/chunker.ts';
 import { estimateTokens } from '../../src/llm/tokens.ts';
 
 const version = (bodyMd: string, status: 'active' | 'archived' = 'active') => ({
-  articleId: 'kb-999',
-  versionId: '00000000-0000-4000-8000-000000000001',
   title: 'Test article',
   bodyMd,
   status,
@@ -25,8 +23,6 @@ describe('prepareChunks', () => {
   it('makes exactly one chunk per seed article, prefixed with the title for embedding', async () => {
     for (const article of await loadSeedArticles()) {
       const chunks = await prepareChunks({
-        articleId: article.id,
-        versionId: '00000000-0000-4000-8000-000000000001',
         title: article.title,
         bodyMd: article.body,
         status: 'active',

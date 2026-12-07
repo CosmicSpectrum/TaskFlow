@@ -52,9 +52,11 @@ backfill after deleting the chunks).
 
 ## Functions
 
-- `prepareChunks(version)` — pure: version → chunks (no I/O, no model).
+- `prepareChunks({ title, bodyMd, status })` — pure: content → chunks (no I/O, no model). Chunks carry
+  no ids, so they can be prepared before the new version row exists.
 - `embedChunks(deps, chunks)` — outside any transaction; never throws, `null` embeddings on failure.
-- `replaceChunks(tx, articleId, versionId, chunks)` — inside the publishing transaction.
+- `replaceChunks(tx, articleId, versionId, chunks)` — inside the publishing transaction, once the
+  version is inserted; stores the chunks under that article and version.
 - `backfill(deps)` — idempotent and self-healing: removes chunks of non-current/archived versions,
   creates chunks for current active versions that have none (the seed creates none; no LLM needed), then
   embeds NULL embeddings in batches when a key is configured, stopping early if a whole batch fails.

@@ -1,4 +1,4 @@
-import { articleChunks, articleVersions, seedArticles } from '@kb/db';
+import { articleChunks, articleVersions, articles, seedArticles } from '@kb/db';
 import { count, eq, isNull, sql } from '@kb/db/orm';
 import { type TestDatabase, startTestDatabase } from '@kb/db/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -94,8 +94,6 @@ describe('backfill', () => {
 
 describe('embedChunks / replaceChunks', () => {
   const version = {
-    articleId: 'kb-002',
-    versionId: '00000000-0000-4000-8000-000000000002',
     title: 'Title',
     bodyMd: 'Body text',
     status: 'active' as const,
@@ -126,11 +124,18 @@ describe('embedChunks / replaceChunks', () => {
     expect((await embedChunks(ok, chunks))[0]?.embedding).toHaveLength(768);
   });
 
-  it('refuses chunks of another version', async () => {
-    const chunks = await prepareChunks(version);
-    await expect(
-      replaceChunks(testDb.db, 'kb-002', '00000000-0000-4000-8000-000000000003', chunks),
-    ).rejects.toThrow(/belongs to/);
+  it('stores prepared chunks under the article and version it is given', async () => {
+    const [kb002] = await testDb.db
+      .select({ versionId: articles.currentVersionId })
+      .from(articles)
+      .where(eq(articles.id, 'kb-002'));
+    if (!kb002?.versionId) throw new Error('seed missing');
+    await replaceChunks(testDb.db, 'kb-002', kb002.versionId, await prepareChunks(version));
+    const rows = await testDb.db
+      .select({ versionId: articleChunks.versionId, content: articleChunks.content })
+      .from(articleChunks)
+      .where(eq(articleChunks.articleId, 'kb-002'));
+    expect(rows).toEqual([{ versionId: kb002.versionId, content: 'Body text' }]);
   });
 });
 
