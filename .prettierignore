@@ -5,6 +5,9 @@ pnpm-lock.yaml
 **/coverage/
 eval/results/
 
+# drizzle-kit output (SQL + snapshots), committed as generated
+packages/db/migrations/
+
 # Assignment input data (kept byte-for-byte as delivered)
 data/
 

@@ -7,6 +7,10 @@ packages:
 catalog:
   typescript: ~6.0.3
   '@types/node': ^24.0.0
+  zod: ^4.6.7
+  drizzle-orm: ^0.45.4
+  pg: ^8.23.1
+  '@types/pg': ^8.23.1
 
 # --- Supply-chain hardening (setting names verified against pnpm 12.23) ---
 
@@ -21,6 +25,9 @@ allowBuilds:
   ssh2: false
   # Postinstall only checks the CLI version; not needed at runtime.
   protobufjs: false
+  # drizzle-kit (dev only): the postinstall only verifies/optimizes the platform binary, which pnpm
+  # already installs from the matching optional @esbuild/* package.
+  esbuild: false
 
 # Fail when a package build script is blocked but not listed in allowBuilds.
 strictDepBuilds: true

@@ -15,6 +15,9 @@
     "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "db:generate": "pnpm --filter @kb/db db:generate",
+    "db:migrate": "pnpm --filter @kb/db db:migrate",
+    "db:seed": "pnpm --filter @kb/db db:seed",
     "eval": "pnpm --filter @kb/eval run eval"
   },
   "devDependencies": {

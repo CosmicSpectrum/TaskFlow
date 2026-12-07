@@ -1,11 +1,13 @@
 # Data model
 
-Proposed schema for Knowledge Brain (decision D6 in [decisions.md](decisions.md)). Renders on GitHub.
+Schema for Knowledge Brain (decision D6 in [decisions.md](decisions.md)), as implemented in
+`packages/db/src/schema.ts` and the committed migrations in `packages/db/migrations/`. Renders on GitHub.
 
 ```mermaid
 erDiagram
   ARTICLES ||--|{ ARTICLE_VERSIONS : "has history"
-  ARTICLES ||--|| ARTICLE_VERSIONS : "current_version_id"
+  ARTICLES |o--o| ARTICLE_VERSIONS : "current_version_id"
+  ARTICLE_VERSIONS |o--o{ ARTICLE_VERSIONS : "rolled_back_from_version_id"
   ARTICLE_VERSIONS ||--o{ ARTICLE_CHUNKS : "indexed as (current only)"
   PRODUCT_CHANGES ||--o{ PROPOSALS : "triggers"
   PRODUCT_CHANGES |o--o{ PRODUCT_CHANGES : "supersedes (corrections)"
@@ -19,21 +21,22 @@ erDiagram
 
   ARTICLES {
     text id PK "kb-024, kb-031 for new"
-    uuid current_version_id FK
+    uuid current_version_id FK "nullable only while inserting"
     timestamptz created_at
   }
   ARTICLE_VERSIONS {
     uuid id PK
     text article_id FK
-    int version_no "unique per article"
+    int version_no "unique per article, >= 1"
     text title
-    text category
+    enum category "Boards | Views | Automations | Integrations | Plans & Billing"
     text_array tags
-    text url
+    text url "help-center URL, null for new articles"
     text body_md
     enum status "active | archived"
     enum source "seed | manual | proposal | rollback"
-    uuid proposal_id FK "nullable"
+    uuid proposal_id FK "source = proposal"
+    uuid rolled_back_from_version_id FK "source = rollback"
     text author
     text note
     timestamptz created_at "append-only"
@@ -42,58 +45,65 @@ erDiagram
     uuid id PK
     text article_id FK
     uuid version_id FK
-    int ordinal
-    text heading
+    int ordinal "unique per version"
+    text title "denormalized for tsv"
+    text heading "nullable"
     text content
-    vector embedding "768 dims"
-    tsvector tsv "keyword search"
+    vector embedding "768 dims, NULL until embedded"
+    tsvector tsv "generated: title (A) + content (B), english"
   }
   PRODUCT_CHANGES {
     uuid id PK
     enum source "feed | manual"
     text external_id "CHG-001 or uuid"
-    text title
-    text change_type
+    text title "null until normalized (manual)"
+    enum change_type "update | new_feature | deprecation, null until normalized"
     text_array plans_affected
-    text description
-    timestamptz published_at
+    text description "release note or manual text"
+    timestamptz published_at "manual: submission time"
+    text author "manual only"
     jsonb normalized "output of normalize step"
-    uuid supersedes_change_id FK "nullable, set when this change corrects another"
-    enum status "received | processing | proposed | no_impact | failed"
+    uuid supersedes_change_id FK "set when this change corrects another"
+    enum status "received | waiting_for_ai | processing | proposed | no_impact | failed"
     text error
+    timestamptz updated_at
   }
   PROPOSALS {
     uuid id PK
     uuid change_id FK
     enum type "create | update | archive"
-    text article_id FK "nullable"
-    uuid base_version_id FK "nullable"
-    jsonb proposed "title, category, tags, body_md"
+    text article_id FK "null for create until accepted"
+    uuid base_version_id FK "null for create"
+    jsonb proposed "title, category, tags, bodyMd; null for archive"
     jsonb edits "find, replace, reason"
     text rationale
-    jsonb evidence
+    jsonb evidence "source change|article, articleId, quote"
+    jsonb warnings "lesson_conflict, lessonId, message"
     enum status "pending | accepted | rejected | superseded"
     text reviewer
-    text review_reason
-    uuid resulting_version_id FK "nullable"
+    text review_reason "optional"
+    bool reviewer_edited "edit-and-accept"
+    timestamptz reviewed_at
+    uuid resulting_version_id FK
     jsonb trace "per-step graph outputs"
+    timestamptz updated_at
   }
   REVIEW_LESSONS {
     uuid id PK
     text rule "one general imperative sentence"
-    jsonb scope "proposal types, categories, change types"
-    vector embedding
+    enum_array scope "change types, at least one"
+    vector embedding "768 dims"
     int reinforced_count
     enum status "active | disabled"
     timestamptz updated_at
   }
   PROPOSAL_LESSONS {
-    uuid proposal_id FK
-    uuid lesson_id FK
+    uuid proposal_id PK "cascade"
+    uuid lesson_id PK "cascade"
   }
   LESSON_SOURCES {
-    uuid lesson_id FK
-    uuid proposal_id FK
+    uuid lesson_id PK "cascade"
+    uuid proposal_id PK
     enum kind "rejected | edited"
   }
   QUESTIONS {
@@ -101,10 +111,11 @@ erDiagram
     uuid conversation_id "groups follow-up turns"
     text question
     text standalone_question "rewritten when history exists"
-    text answer
-    jsonb citations "article_id, version_id, quote"
+    text answer "or the decline message"
     enum outcome "answered | partial | declined"
-    text gap_reason
+    enum decline_reason "not_covered | verification_failed | off_topic | injection"
+    text missing_part "partial answers"
+    jsonb citations "n, articleId, versionId, title, url, quote"
     jsonb trace
   }
   FEED_CURSORS {
@@ -113,14 +124,26 @@ erDiagram
   }
 ```
 
+Every table also has `created_at timestamptz DEFAULT now()`. All enums are Postgres enums built from the
+arrays in `@kb/shared` (`enums.ts`), the single source of truth; adding a value needs a migration.
+
 ## Rules
 
 - Every write (manual edit, accepted proposal, archive, rollback) inserts a new `ARTICLE_VERSIONS` row and moves `ARTICLES.current_version_id`. Version rows are never updated or deleted.
+- Insert order for a new article (circular FK): article with `current_version_id` NULL → version 1 → set the pointer, in one transaction.
 - Archive = a version with `status = archived`. Its chunks are removed, so it can't be cited. Rolling back restores it.
+- Rollback = a new version copied from an older one (`source = rollback`, `rolled_back_from_version_id` set).
 - `ARTICLE_CHUNKS` holds only the current version of active articles: retrieval always sees the latest approved knowledge base.
-- Conflict check on accept / save: `UPDATE articles SET current_version_id = :new WHERE id = :id AND current_version_id = :base`. 0 rows → `409 outdated`.
+- Embeddings never block a write (C1): chunks are inserted with `embedding = NULL` when embedding fails or no key is set, are keyword-searchable through `tsv` immediately, and the worker backfills them (partial index on `embedding IS NULL`).
+- Embedding columns are `vector(768)`. Env `EMBEDDING_DIMENSIONS` must equal 768 (config validation fails otherwise); changing it needs a new migration and re-embedding.
+- Indexes: HNSW (`vector_cosine_ops`) on chunk and lesson embeddings, GIN on `tsv`, plus status / FK indexes for the queue and review screens.
+- Conflict check on accept / save: `UPDATE articles SET current_version_id = :new WHERE id = :id AND current_version_id = :base`. 0 rows → `409 OUTDATED`.
+- "Outdated" is never stored (C4): a pending proposal is outdated when `base_version_id ≠ articles.current_version_id`. Regenerate inserts a new proposal for the same change + article and marks the old one `superseded`.
 - `UNIQUE(source, external_id)` on `PRODUCT_CHANGES` guarantees each change is processed once.
-- Seeded articles get version 1 with `created_at` = the article's original `updated_at`, so "prefer the newer source" uses real dates.
-- Chunking: one chunk per article; split by size only when an article exceeds the cap. Citations highlight the quoted text on the article page (no heading anchors).
+- Changes received without an LLM key get `status = waiting_for_ai` and are enqueued when the worker starts with a key (C2).
+- Seeded articles get version 1 (`source = seed`, `author = seed`) with `created_at` = the article's original `updated_at` (UTC midnight), so "prefer the newer source" uses real dates. The seed is idempotent and creates no chunks.
 - Corrections: when a change corrects an earlier one (e.g. CHG-004 → CHG-001), `supersedes_change_id` is set and the earlier change's **pending** proposals become `superseded` (also applied if they are saved later, so job ordering can't break it). The correcting change is drafted against the combined facts of both notes, so still-valid parts of the original (e.g. the Pro increase) are not lost.
-- pg-boss keeps its own tables in a separate `pgboss` schema.
+- Retrying a change replaces its pending proposals; their `PROPOSAL_LESSONS` rows are deleted with them (cascade).
+- Lessons are retrieved by similarity, filtered by `scope` (change types, C6). A failed compliance check is saved as a `warnings` entry on the proposal (C5).
+- Questions: `decline_reason` is set if and only if `outcome = declined` (check constraint). Knowledge gaps (C9) are declines with reason `not_covered` or `verification_failed`, plus partial answers (`missing_part`). Citation "updated since this answer" is computed at read time from `version_id` vs the article's current version.
+- pg-boss keeps its own tables in a separate `pgboss` schema; drizzle's migration journal lives in the `drizzle` schema.
