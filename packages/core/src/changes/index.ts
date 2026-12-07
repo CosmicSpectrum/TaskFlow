@@ -42,9 +42,8 @@ export { NormalizedChangeSchema, type NormalizedChange } from './prompts/normali
  * their trace, applied lessons (`proposal_lessons`) and warnings, and sets the final status. If the
  * normalize step confirms that the change corrects an earlier one (naming its id is only a hint),
  * marks that change's pending proposals superseded (`kb.markSupersededForChange`) and drafts against
- * the combined facts of both notes. A model reply that is unusable twice is handled without throwing:
- * a draft is dropped (recorded in `error`), an unusable normalize or plan reply ends the change as
- * `failed`. Throws `LlmNotConfiguredError` without a key. When an attempt with
+ * the combined facts of both notes. Throws `LlmNotConfiguredError` without a key, and throws when a
+ * model reply cannot be parsed (C18): the job fails and the queue retries it. When an attempt with
  * `JobContext.isLastAttempt` throws, the worker's handler sets the change to `failed` (earlier
  * attempts leave it `processing`).
  * Specs: proposals.feature, change-intake.feature, learning-loop.feature (all `@deterministic`

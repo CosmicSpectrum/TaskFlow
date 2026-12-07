@@ -7,7 +7,7 @@
  * cycle.
  */
 import { type DbExecutor, productChanges, proposalLessons, proposals } from '@kb/db';
-import { and, eq } from '@kb/db/orm';
+import { and, eq, inArray } from '@kb/db/orm';
 import type { ChangeType, Trace } from '@kb/shared';
 
 import type { CoreDeps } from '../deps.ts';
@@ -36,8 +36,8 @@ interface SaveChangeInput {
 /**
  * In one transaction: supersede the corrected change's pending proposals, replace this change's
  * pending proposals (so a retried job never duplicates them), save the new ones with their applied
- * lessons, and set the change's status and normalized facts. Proposals of a change that a correction
- * already superseded are saved as `superseded`.
+ * lessons, and set the change's status and normalized facts. Proposals of a change that a finished
+ * correction already superseded are saved as `superseded`.
  */
 export async function saveChangeProposals(
   deps: CoreDeps,
@@ -127,21 +127,6 @@ export async function recordChangeError(
   await db.update(productChanges).set({ error }).where(eq(productChanges.id, changeId));
 }
 
-/**
- * Ends a change whose normalize or plan reply was unusable twice: `failed`, with the reason. Its
- * proposals are left as they are.
- */
-export async function recordChangeFailure(
-  db: DbExecutor,
-  changeId: string,
-  error: string,
-): Promise<void> {
-  await db
-    .update(productChanges)
-    .set({ status: 'failed', error })
-    .where(eq(productChanges.id, changeId));
-}
-
 async function lockChangeRow(tx: DbExecutor, changeId: string): Promise<void> {
   await tx
     .select({ id: productChanges.id })
@@ -150,12 +135,27 @@ async function lockChangeRow(tx: DbExecutor, changeId: string): Promise<void> {
     .for('update');
 }
 
-/** True when a later change corrects this one (its proposals are then saved as superseded). */
+/**
+ * Statuses of a change whose correction link is final. Before that, `supersedes_change_id` may be an
+ * intake link that the normalize step has not confirmed yet (and may clear).
+ */
+const FINISHED_CHANGE_STATUSES = ['proposed', 'no_impact'] as const;
+
+/**
+ * True when a later change that finished processing corrects this one (its proposals are then saved
+ * as superseded). A correction still processing doesn't count: when it saves, it supersedes this
+ * change's pending proposals itself, in its own transaction (`markSupersededForChange`).
+ */
 async function isChangeCorrected(tx: DbExecutor, changeId: string): Promise<boolean> {
   const [correction] = await tx
     .select({ id: productChanges.id })
     .from(productChanges)
-    .where(eq(productChanges.supersedesChangeId, changeId))
+    .where(
+      and(
+        eq(productChanges.supersedesChangeId, changeId),
+        inArray(productChanges.status, [...FINISHED_CHANGE_STATUSES]),
+      ),
+    )
     .limit(1);
   return correction !== undefined;
 }

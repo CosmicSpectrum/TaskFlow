@@ -2,8 +2,6 @@
  * Drafting one planned action, with its checks (D9, C3, C5):
  * draft → validate (`applyEdits` for updates; one retry with the error, then drop) → compliance check
  * against the applied lessons (one regeneration naming the broken lessons, then a warning).
- * A draft reply that is unusable twice (`invokeStructuredModel`) drops the draft at once; a compliance
- * reply that is unusable twice leaves the draft unchecked (the trace shows the failed step).
  */
 import {
   type AppliedLesson,
@@ -25,7 +23,6 @@ import type { ArticleVersionContent } from './load.ts';
 import { DraftCreateSchema, draftCreatePrompt } from './prompts/draft-create.ts';
 import { DraftUpdateSchema, draftUpdatePrompt } from './prompts/draft-update.ts';
 import type { NormalizedChange } from './prompts/normalize.ts';
-import { UnusableModelOutputError, invokeStructuredModel } from './structured-model-call.ts';
 
 /** What every draft of one change shares. */
 interface DraftContext {
@@ -93,12 +90,8 @@ interface DraftContent {
   proposed: ProposedContent;
 }
 
-/**
- * One drafting attempt. `final`: the model's reply was unusable even after its own retry, so asking
- * again with the error (C3) would not help.
- */
-type DraftAttemptResult =
-  { ok: true; draft: DraftContent } | { ok: false; error: string; final: boolean };
+/** One drafting attempt: the validated draft, or why it was refused. */
+type DraftAttemptResult = { ok: true; draft: DraftContent } | { ok: false; error: string };
 
 /** Drafts and checks one action: a proposal ready to save, or why it was dropped. */
 export async function draftProposal(
@@ -193,10 +186,7 @@ export async function draftProposal(
   };
 }
 
-/**
- * One draft plus validation; on a validation error, one more draft given that error (C3). An unusable
- * reply is not retried again: `invokeStructuredModel` already did.
- */
+/** One draft plus validation; on a validation error, one more draft given that error (C3). */
 async function draftWithValidationRetry(
   ctx: DraftContext,
   trace: TraceRecorder,
@@ -205,28 +195,12 @@ async function draftWithValidationRetry(
   stepName: string,
 ): Promise<DraftAttemptResult> {
   const first = await draftAndValidateOnce(ctx, trace, action, feedback, stepName);
-  if (first.ok || first.final) return first;
+  if (first.ok) return first;
   return draftAndValidateOnce(ctx, trace, action, [...feedback, first.error], `${stepName}:retry`);
 }
 
-/** One draft and its validation; a reply unusable twice becomes a final failure (no C3 retry). */
+/** Asks the model for one draft and validates the result (C3 checks). */
 async function draftAndValidateOnce(
-  ctx: DraftContext,
-  trace: TraceRecorder,
-  action: Extract<DraftableAction, { type: 'update' | 'create' }>,
-  feedback: readonly string[],
-  stepName: string,
-): Promise<DraftAttemptResult> {
-  try {
-    return await requestAndValidateDraft(ctx, trace, action, feedback, stepName);
-  } catch (error) {
-    if (!(error instanceof UnusableModelOutputError)) throw error;
-    return { ok: false, error: error.message, final: true };
-  }
-}
-
-/** Asks the model for the draft and validates the result (C3 checks). */
-async function requestAndValidateDraft(
   ctx: DraftContext,
   trace: TraceRecorder,
   action: Extract<DraftableAction, { type: 'update' | 'create' }>,
@@ -238,32 +212,28 @@ async function requestAndValidateDraft(
 
   if (action.type === 'update') {
     const output = await trace.step(stepName, (s) =>
-      invokeStructuredModel(deps, {
-        task: 'draft',
-        schema: DraftUpdateSchema,
-        outputName: 'draft_update',
-        prompt: draftUpdatePrompt({
-          change: ctx.change,
-          changeText: ctx.changeText,
-          today: ctx.today,
-          lessons: ctx.lessons,
-          rationale: action.rationale,
-          article: action.article,
-          feedback,
-        }),
-        config: s.config,
-      }),
+      deps.models
+        .chat('draft')
+        .withStructuredOutput(DraftUpdateSchema, { name: 'draft_update' })
+        .invoke(
+          draftUpdatePrompt({
+            change: ctx.change,
+            changeText: ctx.changeText,
+            today: ctx.today,
+            lessons: ctx.lessons,
+            rationale: action.rationale,
+            article: action.article,
+            feedback,
+          }),
+          s.config,
+        ),
     );
     const applied = applyEdits(action.article.bodyMd, output.edits);
     if (!applied.ok) {
-      attempt = { ok: false, error: applied.message, final: false };
+      attempt = { ok: false, error: applied.message };
     } else if (applied.body === action.article.bodyMd) {
       // The plan said this article must change; an empty or no-op draft is not an update.
-      attempt = {
-        ok: false,
-        error: 'The edits change nothing; write the edits the update needs',
-        final: false,
-      };
+      attempt = { ok: false, error: 'The edits change nothing; write the edits the update needs' };
     } else {
       attempt = validateProposedContent(output.edits, {
         title: action.article.title,
@@ -274,26 +244,24 @@ async function requestAndValidateDraft(
     }
   } else {
     const output = await trace.step(stepName, (s) =>
-      invokeStructuredModel(deps, {
-        task: 'draft',
-        schema: DraftCreateSchema,
-        outputName: 'draft_create',
-        prompt: draftCreatePrompt({
-          change: ctx.change,
-          changeText: ctx.changeText,
-          today: ctx.today,
-          lessons: ctx.lessons,
-          action,
-          example: action.example,
-          feedback,
-        }),
-        config: s.config,
-      }),
+      deps.models
+        .chat('draft')
+        .withStructuredOutput(DraftCreateSchema, { name: 'draft_create' })
+        .invoke(
+          draftCreatePrompt({
+            change: ctx.change,
+            changeText: ctx.changeText,
+            today: ctx.today,
+            lessons: ctx.lessons,
+            action,
+            example: action.example,
+            feedback,
+          }),
+          s.config,
+        ),
     );
     const mismatch = describePlanMismatch(action, output);
-    attempt = mismatch
-      ? { ok: false, error: mismatch, final: false }
-      : validateProposedContent([], output);
+    attempt = mismatch ? { ok: false, error: mismatch } : validateProposedContent([], output);
   }
 
   await trace.step(stepName.replace(/^draft/, 'validate'), () =>
@@ -314,11 +282,7 @@ function validateProposedContent(
   const parsed = ProposedContentSchema.safeParse(content);
   return parsed.success
     ? { ok: true, draft: { edits, proposed: parsed.data } }
-    : {
-        ok: false,
-        error: `The resulting article is invalid:\n${z.prettifyError(parsed.error)}`,
-        final: false,
-      };
+    : { ok: false, error: `The resulting article is invalid:\n${z.prettifyError(parsed.error)}` };
 }
 
 /**
@@ -341,10 +305,7 @@ function describePlanMismatch(
     : `The article is not the planned one: ${problems.join('; ')}`;
 }
 
-/**
- * The applied lessons a draft breaks, by the compliance judge. A judge reply that is unusable twice
- * counts as no violation: the draft is kept unchecked (the failed step is in the trace).
- */
+/** The applied lessons a draft breaks, by the compliance judge. */
 async function findLessonViolations(
   ctx: DraftContext,
   trace: TraceRecorder,
@@ -352,19 +313,10 @@ async function findLessonViolations(
   draft: DraftForCompliance,
 ): Promise<{ lessonId: string; explanation: string }[]> {
   if (ctx.lessons.length === 0) return [];
-  try {
-    const result = await trace.step(stepName, (s) =>
-      checkCompliance(ctx.deps, { draft, lessons: ctx.lessons }, s.config),
-    );
-    return result.violations;
-  } catch (error) {
-    if (!(error instanceof UnusableModelOutputError)) throw error;
-    ctx.deps.logger.warn(
-      { step: stepName, err: error },
-      'compliance check failed: draft unchecked',
-    );
-    return [];
-  }
+  const result = await trace.step(stepName, (s) =>
+    checkCompliance(ctx.deps, { draft, lessons: ctx.lessons }, s.config),
+  );
+  return result.violations;
 }
 
 /** The drafted update or new article as the compliance judge sees it. */

@@ -100,7 +100,10 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline, BeforeEachScenar
 
       Given('CHG-004 is already recorded as superseding CHG-001', async () => {
         original = await insertFeedChange(testDb.db, 'CHG-001');
-        await insertFeedChange(testDb.db, 'CHG-004', { supersedesChangeId: original });
+        await insertFeedChange(testDb.db, 'CHG-004', {
+          supersedesChangeId: original,
+          status: 'proposed',
+        });
       });
 
       When('proposals for CHG-001 are saved afterwards', async () => {

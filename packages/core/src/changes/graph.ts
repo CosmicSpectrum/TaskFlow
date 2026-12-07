@@ -1,13 +1,11 @@
 /**
  * The change graph (D9) as an explicit LangGraph:
  *
- *   normalize ─┬─ (unusable reply) ──────────────────────────────────────→ failChange
- *              └→ lessons → candidates → screen → plan ─┬─ (unusable reply) → failChange
- *                                                       ├─ (no actions) ────→ persist
- *                                                       └─ draft (per action) → persist
+ *   normalize → lessons → candidates → screen → plan ─┬─ (no actions) ─────────→ persist
+ *                                                      └─ draft (per action) ──→ persist
  *
  * Each node is a plain async function over the graph state; every model call is a `TraceRecorder`
- * step made through `invokeStructuredModel` (one retry of an unusable reply, then handled here).
+ * step. A model reply that cannot be parsed throws: the job fails and the queue retries it (C18).
  * Shared steps (normalize … plan) go into every proposal's trace, followed by that proposal's own
  * draft / validate / compliance steps.
  */
@@ -27,7 +25,7 @@ import {
   loadCurrentArticleVersions,
   loadFirstActiveArticleInCategory,
 } from './load.ts';
-import { recordChangeFailure, saveChangeProposals } from './persist.ts';
+import { saveChangeProposals } from './persist.ts';
 import { toIsoDate } from './prompts/format.ts';
 import {
   type NormalizedChange,
@@ -37,7 +35,6 @@ import {
 } from './prompts/normalize.ts';
 import { type PlannedAction, PlanSchema, planPrompt } from './prompts/plan.ts';
 import { type ScreenResult, ScreenSchema, screenPrompt } from './prompts/screen.ts';
-import { UnusableModelOutputError, invokeStructuredModel } from './structured-model-call.ts';
 
 /** Candidate articles per change (D9: k = 10). */
 export const CANDIDATE_K = 10;
@@ -45,18 +42,15 @@ export const CANDIDATE_K = 10;
 const MAX_SEARCH_QUERIES = 5;
 
 export interface ProcessChangeResult {
-  /**
-   * Final change status: `proposed` (≥ 1 proposal saved), `no_impact`, or `failed` when the normalize
-   * or plan reply was unusable twice (the reason is in `product_changes.error`).
-   */
-  status: 'proposed' | 'no_impact' | 'failed';
+  /** Final change status: `proposed` (≥ 1 proposal saved) or `no_impact`. */
+  status: 'proposed' | 'no_impact';
   /** Ids of the proposals saved by this run. */
   proposalIds: string[];
   /** Drafts dropped after failing validation twice (C3), also recorded in `product_changes.error`. */
   droppedDrafts: { articleId: string | null; error: string }[];
 }
 
-/** A candidate article with its screening result (null until screened, or if screening failed). */
+/** A candidate article with its screening result (null until screened). */
 interface ScreenedCandidate {
   article: ArticleVersionContent;
   screen: ScreenResult | null;
@@ -76,8 +70,6 @@ const ChangeGraphState = Annotation.Root({
   candidates: replacedField<ScreenedCandidate[]>(() => []),
   actions: replacedField<DraftableAction[]>(() => []),
   outcomes: replacedField<DraftOutcome[]>(() => []),
-  /** Why the change failed (an unusable normalize or plan reply); routes to `failChange`. */
-  failure: replacedField<string | null>(() => null),
   result: replacedField<ProcessChangeResult | null>(() => null),
 });
 type ChangeGraphStateValue = typeof ChangeGraphState.State;
@@ -110,41 +102,36 @@ export async function runChangeGraph(
     // decides whether the note really corrects it.
     const suspected = await findSuspectedCorrectedChange(deps.db, state.change);
     const earlierChanges = suspected ? [] : await listEarlierChanges(deps.db, state.change);
-    try {
-      let normalized = await callNormalizeModel(
-        'normalize',
-        state.change,
-        suspected
-          ? { kind: 'suspected', earlier: earlierNoteOf(suspected) }
-          : { kind: 'unknown', earlierChanges: earlierChanges.map(earlierChangeSummaryOf) },
-      );
-      let corrected: ChangeRow | null = null;
-      if (suspected) {
-        // Confirmed only when the model names it; otherwise it normalized this note alone.
-        corrected = normalized.correctsChangeId === suspected.externalId ? suspected : null;
-      } else {
-        // A correction described in words ("the November 16 announcement"): normalize again with
-        // both notes, so drafting works from the combined facts (D9).
-        const named = earlierChanges.find((c) => c.externalId === normalized.correctsChangeId);
-        if (named) {
-          corrected = named;
-          normalized = await callNormalizeModel('normalize:combined', state.change, {
-            kind: 'confirmed',
-            earlier: earlierNoteOf(named),
-          });
-        }
+    let normalized = await callNormalizeModel(
+      'normalize',
+      state.change,
+      suspected
+        ? { kind: 'suspected', earlier: earlierNoteOf(suspected) }
+        : { kind: 'unknown', earlierChanges: earlierChanges.map(earlierChangeSummaryOf) },
+    );
+    let corrected: ChangeRow | null = null;
+    if (suspected) {
+      // Confirmed only when the model names it; otherwise it normalized this note alone.
+      corrected = normalized.correctsChangeId === suspected.externalId ? suspected : null;
+    } else {
+      // A correction described in words ("the November 16 announcement"): normalize again with
+      // both notes, so drafting works from the combined facts (D9).
+      const named = earlierChanges.find((c) => c.externalId === normalized.correctsChangeId);
+      if (named) {
+        corrected = named;
+        normalized = await callNormalizeModel('normalize:combined', state.change, {
+          kind: 'confirmed',
+          earlier: earlierNoteOf(named),
+        });
       }
-      // Never keep an id the code did not confirm: persist supersedes exactly `corrected`.
-      normalized = { ...normalized, correctsChangeId: corrected?.externalId ?? null };
-      // A feed change's type is authoritative; manual changes take the normalized one.
-      if (state.change.changeType) {
-        normalized = { ...normalized, changeType: state.change.changeType };
-      }
-      return { corrected, normalized };
-    } catch (error) {
-      if (error instanceof UnusableModelOutputError) return { failure: error.message };
-      throw error;
     }
+    // Never keep an id the code did not confirm: persist supersedes exactly `corrected`.
+    normalized = { ...normalized, correctsChangeId: corrected?.externalId ?? null };
+    // A feed change's type is authoritative; manual changes take the normalized one.
+    if (state.change.changeType) {
+      normalized = { ...normalized, changeType: state.change.changeType };
+    }
+    return { corrected, normalized };
   }
 
   function callNormalizeModel(
@@ -153,13 +140,10 @@ export async function runChangeGraph(
     correction: NormalizePromptInput['correction'],
   ): Promise<NormalizedChange> {
     return trace.step(stepName, (s) =>
-      invokeStructuredModel(deps, {
-        task: 'normalize',
-        schema: NormalizedChangeSchema,
-        outputName: 'normalize',
-        prompt: normalizePrompt({ description: current.description, correction }),
-        config: s.config,
-      }),
+      deps.models
+        .chat('normalize')
+        .withStructuredOutput(NormalizedChangeSchema, { name: 'normalize' })
+        .invoke(normalizePrompt({ description: current.description, correction }), s.config),
     );
   }
 
@@ -208,48 +192,29 @@ export async function runChangeGraph(
   ): Promise<Partial<ChangeGraphStateValue>> {
     const normalized = requirePresent(state.normalized, 'normalized change');
     const screened = await Promise.all(
-      state.candidates.map(async (candidate) => ({
-        article: candidate.article,
-        screen: await screenOneArticle(normalized, candidate.article),
+      state.candidates.map(async ({ article }) => ({
+        article,
+        screen: await trace.step(`screen:${article.articleId}`, (s) =>
+          deps.models
+            .chat('screen')
+            .withStructuredOutput(ScreenSchema, { name: 'screen' })
+            .invoke(screenPrompt({ change: normalized, today, article }), s.config),
+        ),
       })),
     );
     return { candidates: screened };
-  }
-
-  /** The screening verdict, or null when the reply was unusable twice: the plan never sees it. */
-  async function screenOneArticle(
-    normalized: NormalizedChange,
-    article: ArticleVersionContent,
-  ): Promise<ScreenResult | null> {
-    try {
-      return await trace.step(`screen:${article.articleId}`, (s) =>
-        invokeStructuredModel(deps, {
-          task: 'screen',
-          schema: ScreenSchema,
-          outputName: 'screen',
-          prompt: screenPrompt({ change: normalized, today, article }),
-          config: s.config,
-        }),
-      );
-    } catch (error) {
-      if (!(error instanceof UnusableModelOutputError)) throw error;
-      log.warn({ articleId: article.articleId, err: error }, 'screening failed: article left out');
-      return null;
-    }
   }
 
   async function planActions(
     state: ChangeGraphStateValue,
   ): Promise<Partial<ChangeGraphStateValue>> {
     const normalized = requirePresent(state.normalized, 'normalized change');
-    let planned: PlannedAction[];
-    try {
-      const plan = await trace.step('plan', (s) =>
-        invokeStructuredModel(deps, {
-          task: 'plan',
-          schema: PlanSchema,
-          outputName: 'plan',
-          prompt: planPrompt({
+    const plan = await trace.step('plan', (s) =>
+      deps.models
+        .chat('plan')
+        .withStructuredOutput(PlanSchema, { name: 'plan' })
+        .invoke(
+          planPrompt({
             change: normalized,
             changeText: changeTextOf(state),
             today,
@@ -258,15 +223,10 @@ export async function runChangeGraph(
             ),
             lessons: state.lessons,
           }),
-          config: s.config,
-        }),
-      );
-      planned = plan.actions;
-    } catch (error) {
-      if (error instanceof UnusableModelOutputError) return { failure: error.message };
-      throw error;
-    }
-    const { actions, skipped, deferred } = await checkPlannedActions(deps, planned, {
+          s.config,
+        ),
+    );
+    const { actions, skipped, deferred } = await checkPlannedActions(deps, plan.actions, {
       candidates: state.candidates,
       futureDate: earliestFutureEffectiveDate(normalized, today),
     });
@@ -321,14 +281,6 @@ export async function runChangeGraph(
     return { result: { ...saved, droppedDrafts: dropped } };
   }
 
-  /** Ends the run without throwing, so the job is not retried for one unusable reply. */
-  async function failChange(state: ChangeGraphStateValue): Promise<Partial<ChangeGraphStateValue>> {
-    const failure = requirePresent(state.failure, 'failure');
-    await recordChangeFailure(deps.db, state.change.id, failure);
-    log.warn({ failure }, 'change failed');
-    return { result: { status: 'failed', proposalIds: [], droppedDrafts: [] } };
-  }
-
   const graph = new StateGraph(ChangeGraphState)
     .addNode('normalizeChange', normalizeChange)
     .addNode('retrieveLessons', retrieveLessonsForChange)
@@ -337,27 +289,18 @@ export async function runChangeGraph(
     .addNode('planActions', planActions)
     .addNode('draftActions', draftActions)
     .addNode('persistProposals', persistProposals)
-    .addNode('failChange', failChange)
     .addEdge(START, 'normalizeChange')
-    .addConditionalEdges(
-      'normalizeChange',
-      (state) => (state.failure ? 'failChange' : 'retrieveLessons'),
-      ['failChange', 'retrieveLessons'],
-    )
+    .addEdge('normalizeChange', 'retrieveLessons')
     .addEdge('retrieveLessons', 'findCandidates')
     .addEdge('findCandidates', 'screenCandidates')
     .addEdge('screenCandidates', 'planActions')
     .addConditionalEdges(
       'planActions',
-      (state) => {
-        if (state.failure) return 'failChange';
-        return state.actions.length > 0 ? 'draftActions' : 'persistProposals';
-      },
-      ['failChange', 'draftActions', 'persistProposals'],
+      (state) => (state.actions.length > 0 ? 'draftActions' : 'persistProposals'),
+      ['draftActions', 'persistProposals'],
     )
     .addEdge('draftActions', 'persistProposals')
     .addEdge('persistProposals', END)
-    .addEdge('failChange', END)
     .compile();
 
   const final = await graph.invoke({ change });
@@ -397,7 +340,10 @@ async function checkPlannedActions(
   deferred: string[];
 }> {
   const { candidates, futureDate } = context;
-  const candidatesById = new Map(candidates.map((c) => [c.article.articleId, c]));
+  // Only screened candidates: the plan saw them with their verdict.
+  const candidatesById = new Map(
+    candidates.flatMap((c) => (c.screen ? [[c.article.articleId, c] as const] : [])),
+  );
   const actions: DraftableAction[] = [];
   const skipped: { action: PlannedAction; why: string }[] = [];
   const deferred: string[] = [];

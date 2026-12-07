@@ -13,7 +13,7 @@ import {
   reviewLessons,
 } from '@kb/db';
 import { and, eq } from '@kb/db/orm';
-import type { ChangeType, ProposalEdit } from '@kb/shared';
+import type { ChangeStatus, ChangeType, ProposalEdit } from '@kb/shared';
 
 import type { NormalizedChange } from '../../src/changes/index.ts';
 import type { LlmTask } from '../../src/llm/tasks.ts';
@@ -71,11 +71,14 @@ export const FEED_CHANGES = {
 >;
 export type FeedChangeId = keyof typeof FEED_CHANGES;
 
-/** Stores a feed change as intake would (status `received`). Returns its id. */
+/**
+ * Stores a feed change as intake would (status `received`, unless `status` says how far it got).
+ * Returns its id.
+ */
 export async function insertFeedChange(
   db: Db,
   externalId: FeedChangeId,
-  options: { supersedesChangeId?: string } = {},
+  options: { supersedesChangeId?: string; status?: ChangeStatus } = {},
 ): Promise<string> {
   const change = FEED_CHANGES[externalId];
   const [row] = await db
@@ -89,6 +92,7 @@ export async function insertFeedChange(
       description: change.description,
       publishedAt: new Date(`${change.publishedAt}T00:00:00.000Z`),
       supersedesChangeId: options.supersedesChangeId ?? null,
+      ...(options.status ? { status: options.status } : {}),
     })
     .returning({ id: productChanges.id });
   if (!row) throw new Error('insert change failed');
@@ -165,24 +169,14 @@ export function articleIdIn(prompt: string): string | null {
   return /^id: (kb-\d+)$/m.exec(prompt)?.[1] ?? null;
 }
 
-/** A reply no structured-output parser accepts (plain text, no tool call): an unusable reply. */
-export const UNUSABLE_REPLY = 'Sure! Here is what I found.';
-
-/**
- * A model that answers every call with `reply(prompt, callIndex)`. The first `unusableFirst` calls
- * get `UNUSABLE_REPLY` instead.
- */
+/** A model that answers every call with `reply(prompt, callIndex)`. */
 export function routedModel(
   task: LlmTask,
   reply: (prompt: string, callIndex: number) => StructuredReply,
-  unusableFirst = 0,
 ): ScriptedChatModel {
   return new ScriptedChatModel({
     model: `fake-${task}`,
-    responses: [
-      (messages, callIndex) =>
-        callIndex < unusableFirst ? UNUSABLE_REPLY : reply(promptText(messages), callIndex),
-    ],
+    responses: [(messages, callIndex) => reply(promptText(messages), callIndex)],
     repeatLast: true,
   });
 }
@@ -200,15 +194,12 @@ export interface ChangeScript {
   drafts?: Record<string, StructuredReply[]>;
   /** Violated lesson numbers per compliance call for an article: `[[3], []]` = first breaks #3. */
   compliance?: Record<string, number[][]>;
-  /** How many calls of a task (counted over the run) get an unusable reply first. */
-  unusableReplies?: Partial<Record<LlmTask, number>>;
 }
 
 /** Fake models for one change graph run, routed by prompt content. */
 export function scriptChangeModels(script: ChangeScript): FakeModelProvider {
   const draftCalls = new Map<string, number>();
   const complianceCalls = new Map<string, number>();
-  const unusable = script.unusableReplies ?? {};
 
   const next = <T>(
     replies: T[] | undefined,
@@ -222,49 +213,37 @@ export function scriptChangeModels(script: ChangeScript): FakeModelProvider {
 
   return createFakeModelProvider({
     chat: {
-      normalize: routedModel('normalize', () => script.normalized, unusable.normalize),
-      screen: routedModel(
-        'screen',
-        (prompt) => {
-          const articleId = articleIdIn(prompt) ?? '';
-          const hit = script.affected[articleId];
-          return hit
-            ? {
-                how: hit.how ?? 'contradicts',
-                evidenceQuote: hit.quote,
-                reason: 'scripted',
-              }
-            : { how: 'unrelated', evidenceQuote: '', reason: 'scripted' };
-        },
-        unusable.screen,
-      ),
-      plan: routedModel('plan', () => ({ actions: script.plan }), unusable.plan),
-      draft: routedModel(
-        'draft',
-        (prompt) => {
-          const key = prompt.includes('You write a new TaskFlow help-center article')
-            ? 'new'
-            : (articleIdIn(prompt) ?? '');
-          const reply = next(script.drafts?.[key], draftCalls, key);
-          if (!reply) throw new Error(`no scripted draft for ${key}`);
-          return reply;
-        },
-        unusable.draft,
-      ),
-      compliance: routedModel(
-        'compliance',
-        (prompt) => {
-          const key = /^Update of (kb-\d+) /m.exec(prompt)?.[1] ?? 'new';
-          const numbers = next(script.compliance?.[key], complianceCalls, key) ?? [];
-          return {
-            violations: numbers.map((lesson) => ({
-              lesson,
-              explanation: `breaks rule #${lesson}`,
-            })),
-          };
-        },
-        unusable.compliance,
-      ),
+      normalize: routedModel('normalize', () => script.normalized),
+      screen: routedModel('screen', (prompt) => {
+        const articleId = articleIdIn(prompt) ?? '';
+        const hit = script.affected[articleId];
+        return hit
+          ? {
+              how: hit.how ?? 'contradicts',
+              evidenceQuote: hit.quote,
+              reason: 'scripted',
+            }
+          : { how: 'unrelated', evidenceQuote: '', reason: 'scripted' };
+      }),
+      plan: routedModel('plan', () => ({ actions: script.plan })),
+      draft: routedModel('draft', (prompt) => {
+        const key = prompt.includes('You write a new TaskFlow help-center article')
+          ? 'new'
+          : (articleIdIn(prompt) ?? '');
+        const reply = next(script.drafts?.[key], draftCalls, key);
+        if (!reply) throw new Error(`no scripted draft for ${key}`);
+        return reply;
+      }),
+      compliance: routedModel('compliance', (prompt) => {
+        const key = /^Update of (kb-\d+) /m.exec(prompt)?.[1] ?? 'new';
+        const numbers = next(script.compliance?.[key], complianceCalls, key) ?? [];
+        return {
+          violations: numbers.map((lesson) => ({
+            lesson,
+            explanation: `breaks rule #${lesson}`,
+          })),
+        };
+      }),
     },
   });
 }
