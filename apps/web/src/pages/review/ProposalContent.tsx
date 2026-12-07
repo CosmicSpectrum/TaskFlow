@@ -7,7 +7,7 @@ import { DiffView } from '../../components/DiffView.tsx';
 import { FieldChanges } from '../../components/FieldChanges.tsx';
 import { Markdown } from '../../components/Markdown.tsx';
 import { proposalHunks } from '../../lib/diff.ts';
-import { plural } from '../../lib/format.ts';
+import { plural, readableQuote } from '../../lib/format.ts';
 import { TracePanel } from './TracePanel.tsx';
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -79,7 +79,7 @@ function Quotes({ title, items }: { title: string; items: Evidence[] }) {
       {items.length === 0 && <div className="kb-muted">—</div>}
       {items.map((item, i) => (
         <blockquote className="kb-quote" key={i}>
-          “{item.quote.replace(/\*\*/g, '')}”
+          “{readableQuote(item.quote)}”
           {item.source === 'article' && <span className="kb-id"> {item.articleId}</span>}
         </blockquote>
       ))}

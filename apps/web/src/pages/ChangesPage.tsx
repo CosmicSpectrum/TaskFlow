@@ -14,7 +14,7 @@ import { useChanges, useCreateChange, useStatus } from '../api/queries.ts';
 import { EmptyState } from '../components/Brand.tsx';
 import { LoadError, Page } from '../components/Page.tsx';
 import { ChangeSourceTag, ChangeStatusTag, ChangeTypeTag } from '../components/Tags.tsx';
-import { changeCode, formatDate, plural, timeAgo } from '../lib/format.ts';
+import { changeCode, dateWithAge, plural } from '../lib/format.ts';
 import { useReviewer } from '../lib/preferences.tsx';
 
 function DescribeChange({ llmConfigured }: { llmConfigured: boolean }) {
@@ -88,9 +88,7 @@ function ChangeCard({ change, focused }: { change: ProductChange; focused: boole
           ))}
         </div>
         <div className="kb-meta">
-          <span className="kb-muted">
-            {formatDate(change.publishedAt)} · {timeAgo(change.publishedAt)}
-          </span>
+          <span className="kb-muted">{dateWithAge(change.publishedAt)}</span>
           <ChangeStatusTag status={change.status} count={count} />
         </div>
       </div>

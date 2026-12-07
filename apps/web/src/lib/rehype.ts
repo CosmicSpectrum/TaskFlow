@@ -1,20 +1,22 @@
 import type { Element, ElementContent, Root, RootContent, Text } from 'hast';
 
+import { unescapeQuote } from './format.ts';
+
 /*
  * Small rehype plugins run on the already-sanitized tree (see components/Markdown.tsx). They only add
  * `mark` and `a` elements that we build ourselves.
  */
 
 /*
- * Same comparison as the answer graph's quote check (D7: whitespace, Markdown symbols, case and
- * typographic quotes are ignored), so whatever the server verified can be found on the page.
+ * Same comparison as the answer graph's quote check (D7: whitespace, Markdown symbols, case,
+ * typographic quotes and `&lt;` / `&gt;` escaping are ignored), so whatever the server verified can be found on the page.
  */
 const MARKDOWN_SYMBOLS = /[*_`#>~[\]]/;
 const STRAIGHT: Record<string, string> = { '‘': "'", '’': "'", '“': '"', '”': '"' };
 
 /** Strips Markdown syntax from a quote or body so it can be compared with rendered text. */
 export function normalizeQuote(markdown: string): string {
-  const text = markdown
+  const text = unescapeQuote(markdown)
     .replace(/\]\([^)]*\)/g, ']') // link targets
     .replace(/^\s*(?:[-+*]|\d+\.)\s+/gm, ''); // list markers
   return indexText([text]).normalized.trim();

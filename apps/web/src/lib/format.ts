@@ -26,6 +26,23 @@ export function timeAgo(iso: string, now = Date.now()): string {
   return formatDate(iso);
 }
 
+/** "Nov 16, 2026 · 3 days ago"; the age is left out once it would only repeat the date. */
+export function dateWithAge(iso: string, now = Date.now()): string {
+  const date = formatDate(iso);
+  const age = timeAgo(iso, now);
+  return age === date ? date : `${date} · ${age}`;
+}
+
+/** A model may copy the prompt's escaping into a quote (`&lt;` for `<`), as the server's check allows. */
+export function unescapeQuote(quote: string): string {
+  return quote.replaceAll('&lt;', '<').replaceAll('&gt;', '>');
+}
+
+/** A quote as shown to a person: unescaped and without bold markers. */
+export function readableQuote(quote: string): string {
+  return unescapeQuote(quote).replaceAll('**', '');
+}
+
 export function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }

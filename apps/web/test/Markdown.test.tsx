@@ -52,6 +52,15 @@ describe('citation landing', () => {
     expect(highlighted(container)).toBe("won't 'catch up'");
   });
 
+  it('finds a quote that kept the prompt escaping of < and >', () => {
+    const container = draw(
+      <Markdown quote="**Admin** &gt; **Usage**, &lt; 5 seats">
+        {'Open **Admin** > **Usage**, < 5 seats only.'}
+      </Markdown>,
+    );
+    expect(highlighted(container).replace(/\s+/g, ' ')).toContain('Usage, < 5 seats');
+  });
+
   it('highlights nothing when the quote is gone', () => {
     const container = draw(<Markdown quote="Standard: 1,500 actions">{body}</Markdown>);
     expect(container.querySelector('mark')).toBeNull();

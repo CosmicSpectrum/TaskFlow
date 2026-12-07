@@ -6,7 +6,7 @@ import { Link } from 'react-router';
 import { LogoMark } from '../components/Brand.tsx';
 import { Markdown } from '../components/Markdown.tsx';
 import { OutcomeTag } from '../components/Tags.tsx';
-import { citationHref, formatDate } from '../lib/format.ts';
+import { citationHref, formatDate, readableQuote } from '../lib/format.ts';
 
 function SourceCard({ citation }: { citation: Citation }) {
   return (
@@ -21,7 +21,7 @@ function SourceCard({ citation }: { citation: Citation }) {
           </Tag>
         )}
       </div>
-      <blockquote className="kb-quote">“{citation.quote.replace(/\*\*/g, '')}”</blockquote>
+      <blockquote className="kb-quote">“{readableQuote(citation.quote)}”</blockquote>
       <div className="kb-between">
         <span className="kb-muted">
           v{citation.versionNo} · {formatDate(citation.versionCreatedAt)}
