@@ -16,6 +16,8 @@ export interface InMemoryJob<N extends JobName = JobName> {
   payload: JobPayload<N>;
   singletonKey: string;
   state: InMemoryJobState;
+  /** Attempts run so far. */
+  attempts: number;
   /** True when enqueued with an `executor` (the in-memory queue cannot join the transaction). */
   inTransaction: boolean;
   startAfter: Date | null;
@@ -29,13 +31,20 @@ export interface InMemoryJob<N extends JobName = JobName> {
  * - `executor` is recorded (`inTransaction`) but NOT transactional: the job stays even if the caller's
  *   transaction rolls back. Atomicity is covered by the pg-boss integration tests.
  * - `failNextEnqueue(error)` makes the next `enqueue` throw (e.g. "queuing a processing job fails").
+ * - Retries: a throwing handler is retried up to `retryLimit` times (default 0), immediately within
+ *   the same `drain()`. `JobContext.attempt` / `isLastAttempt` behave as with pg-boss.
  */
 export class InMemoryJobQueue implements JobQueue {
   readonly jobs: InMemoryJob[] = [];
   readonly schedules = new Map<JobName, { cron: string; payload: unknown }>();
+  readonly retryLimit: number;
   readonly #handlers = new Map<JobName, JobHandler<JobName>>();
   #failNext: Error | null = null;
   started = false;
+
+  constructor(options: { retryLimit?: number } = {}) {
+    this.retryLimit = options.retryLimit ?? 0;
+  }
 
   start(): Promise<void> {
     this.started = true;
@@ -78,6 +87,7 @@ export class InMemoryJobQueue implements JobQueue {
         payload: parsed,
         singletonKey,
         state: 'queued',
+        attempts: 0,
         inTransaction: options.executor !== undefined,
         startAfter: options.startAfter ?? null,
         error: null,
@@ -104,9 +114,9 @@ export class InMemoryJobQueue implements JobQueue {
   }
 
   /**
-   * Runs queued jobs that have a registered handler, including jobs enqueued by handlers, until none
-   * are left (bounded by `maxJobs`). A throwing handler marks its job `failed` (no retries here).
-   * Returns the number of jobs run.
+   * Runs queued jobs that have a registered handler, including jobs enqueued by handlers and retries,
+   * until none are left (bounded by `maxJobs` attempts). A handler that throws on its last attempt
+   * marks the job `failed`. Returns the number of attempts run.
    */
   async drain(options: { maxJobs?: number } = {}): Promise<number> {
     const maxJobs = options.maxJobs ?? 1000;
@@ -116,12 +126,19 @@ export class InMemoryJobQueue implements JobQueue {
       if (!next || ran >= maxJobs) return ran;
       const handler = this.#handlers.get(next.job);
       next.state = 'active';
+      next.attempts += 1;
       ran += 1;
+      const isLastAttempt = next.attempts > this.retryLimit;
       try {
-        await handler?.(next.payload, { jobId: next.id, job: next.job });
+        await handler?.(next.payload, {
+          jobId: next.id,
+          job: next.job,
+          attempt: next.attempts,
+          isLastAttempt,
+        });
         next.state = 'completed';
       } catch (error) {
-        next.state = 'failed';
+        next.state = isLastAttempt ? 'failed' : 'queued';
         next.error = error instanceof Error ? error.message : String(error);
       }
     }

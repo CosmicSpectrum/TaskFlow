@@ -25,6 +25,14 @@ export interface JobContext {
   /** Queue-assigned job id. */
   jobId: string;
   job: JobName;
+  /** 1 for the first run, 2 for the first retry, … (pg-boss: `retryCount + 1`). */
+  attempt: number;
+  /**
+   * True when no retry follows if this attempt throws (pg-boss: `retryCount >= retryLimit`, which
+   * needs `includeMetadata: true` in `work` options). Handlers record a permanent failure only then,
+   * e.g. `process-change` sets the change to `failed`.
+   */
+  isLastAttempt: boolean;
 }
 
 /** Handles one job. Throwing marks the attempt failed; the queue retries with backoff (D5). */
@@ -47,8 +55,9 @@ export interface WorkOptions {
  * - `enqueue` returns the job id, or `null` when an equivalent job (same singleton key) is already
  *   queued or active.
  * - With `executor`, the insert participates in that transaction (rolled back with it).
- * - Retries with backoff and a dead-letter for jobs that fail every retry; `process-change` sets the
- *   change to `failed` on its last attempt (B4/B3).
+ * - Retries with backoff and a dead-letter for jobs that fail every retry. Handlers get `attempt` and
+ *   `isLastAttempt` in `JobContext`; `process-change` sets the change to `failed` when an attempt
+ *   with `isLastAttempt` throws, and leaves the status alone on earlier attempts (B3/B4).
  */
 export interface JobQueue {
   /** Starts the queue (creates queues, begins polling for registered workers). Idempotent. */

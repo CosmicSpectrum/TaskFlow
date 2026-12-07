@@ -50,6 +50,23 @@ describe('InMemoryJobQueue', () => {
     await queue.schedule(JOBS.pollFeed, '* * * * *', {});
     expect(queue.schedules.get('poll-feed')?.cron).toBe('* * * * *');
   });
+
+  it('retries a failing handler and flags only the final attempt as the last one', async () => {
+    const queue = new InMemoryJobQueue({ retryLimit: 2 });
+    const seen: { attempt: number; isLastAttempt: boolean }[] = [];
+    await queue.work(JOBS.processChange, (_payload, { attempt, isLastAttempt }) => {
+      seen.push({ attempt, isLastAttempt });
+      return Promise.reject(new Error('model down'));
+    });
+    await queue.enqueue(JOBS.processChange, { changeId: CHANGE_ID });
+    expect(await queue.drain()).toBe(3);
+    expect(seen).toEqual([
+      { attempt: 1, isLastAttempt: false },
+      { attempt: 2, isLastAttempt: false },
+      { attempt: 3, isLastAttempt: true },
+    ]);
+    expect(queue.jobs[0]).toMatchObject({ state: 'failed', attempts: 3, error: 'model down' });
+  });
 });
 
 describe('sqlFromParameterized', () => {

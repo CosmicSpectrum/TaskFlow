@@ -35,7 +35,8 @@ export interface ProcessChangeResult {
  * their trace, applied lessons (`proposal_lessons`) and warnings, and sets the final status. If the
  * change corrects an earlier one, marks that change's pending proposals superseded
  * (`kb.markSupersededForChange`) and drafts against the combined facts of both notes. Throws
- * `LlmNotConfiguredError` without a key. On the job's last failed attempt the worker sets `failed`.
+ * `LlmNotConfiguredError` without a key. When an attempt with `JobContext.isLastAttempt` throws, the
+ * worker's handler sets the change to `failed` (earlier attempts leave it `processing`).
  * Specs: proposals.feature, change-intake.feature, learning-loop.feature (all `@deterministic`
  * scenarios about processing: retries replace pending proposals, status outcomes, nothing reaches the
  * KB without a reviewer, validation retry/drop, lesson application and compliance).
