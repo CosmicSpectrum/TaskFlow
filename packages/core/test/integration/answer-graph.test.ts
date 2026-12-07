@@ -16,6 +16,7 @@ import {
   indexKnowledgeBase,
   promptsOf,
   supported,
+  trimmed,
 } from '../support/answer-scripts.ts';
 
 /**
@@ -99,13 +100,92 @@ describe('answerQuestion', () => {
     expect(promptsOf(deps, 'answer')[1]).toMatch(
       /<feedback>[\s\S]*not supported by the cited quotes:\n- extra actions cost \$5/,
     );
+    // C22: the feedback also says how to fix it, so the redraft quotes each item or drops it.
+    expect(promptsOf(deps, 'answer')[1]).toContain(
+      'For each claim listed, cite a quote that states it, or leave the claim out.',
+    );
   });
 
-  it('declines with verification_failed when the judge rejects both drafts', async () => {
+  it('trims the claims the judge still rejects in the last draft and answers partially (C22)', async () => {
+    const withExtra = draft({
+      answer: 'The Standard plan includes 250 actions per month [1]. Extra actions cost $5.',
+      cites: [['kb-024', '**Standard:** 250 actions per month']],
+    });
     deps.models.script('grade', gradeRelevant('kb-024'));
-    deps.models.script('answer', STANDARD_DRAFT, STANDARD_DRAFT);
+    deps.models.script(
+      'answer',
+      withExtra,
+      withExtra,
+      trimmed({ answer: 'The Standard plan includes 250 actions per month [1].' }),
+    );
+    const rejected = { supported: false, unsupportedClaims: ['Extra actions cost $5'] };
+    deps.models.script('verify', rejected, rejected, supported);
+
+    const response = await answerQuestion(deps, { question: STANDARD_QUESTION });
+
+    expect(response).toMatchObject({ outcome: 'partial', declineReason: null, missingPart: null });
+    expect(response.answer).toBe(
+      "The Standard plan includes 250 actions per month [1].\n\nSome details couldn't be verified against the knowledge base, so they were left out.",
+    );
+    expect(response.citations).toHaveLength(1);
+    expect((await traceOf(response.questionId)).map((s) => s.name)).toEqual([
+      'retrieve',
+      'grade',
+      'generate:1',
+      'verify:quotes',
+      'verify:judge',
+      'generate:2',
+      'verify:quotes',
+      'verify:judge',
+      'trim',
+      'verify:quotes',
+      'verify:judge',
+    ]);
+    // The trim prompt gets the last draft and exactly the rejected claims.
+    expect(promptsOf(deps, 'answer')[2]).toMatch(
+      /<unsupported_claims>\n- Extra actions cost \$5\n<\/unsupported_claims>/,
+    );
+    // Not a knowledge gap: nothing is missing from the knowledge base.
+    expect((await listGaps(deps)).items).toEqual([]);
+  });
+
+  it('keeps the missing part of a partial draft after trimming (C22)', async () => {
+    const partial = draft({
+      status: 'partial',
+      answer: 'The Standard plan includes 250 actions per month [1]. Extra actions cost $5.',
+      cites: [['kb-024', '**Standard:** 250 actions per month']],
+      missingPart: 'buying extra actions',
+    });
+    deps.models.script('grade', gradeRelevant('kb-024'));
+    deps.models.script(
+      'answer',
+      partial,
+      partial,
+      trimmed({
+        status: 'partial',
+        answer: 'The Standard plan includes 250 actions per month [1].',
+        missingPart: 'buying extra actions',
+      }),
+    );
+    const rejected = { supported: false, unsupportedClaims: ['Extra actions cost $5'] };
+    deps.models.script('verify', rejected, rejected, supported);
+
+    const response = await answerQuestion(deps, { question: STANDARD_QUESTION });
+
+    expect(response).toMatchObject({ outcome: 'partial', missingPart: 'buying extra actions' });
+    expect(response.answer).toContain("so they were left out.\n\nThe knowledge base doesn't cover");
+  });
+
+  it('declines with verification_failed when the trimmed draft still fails the judge', async () => {
+    deps.models.script('grade', gradeRelevant('kb-024'));
+    deps.models.script(
+      'answer',
+      STANDARD_DRAFT,
+      STANDARD_DRAFT,
+      trimmed({ answer: 'The Standard plan includes 250 actions per month [1].' }),
+    );
     const rejected = { supported: false, unsupportedClaims: ['250 actions'] };
-    deps.models.script('verify', rejected, rejected);
+    deps.models.script('verify', rejected, rejected, rejected);
 
     const response = await answerQuestion(deps, { question: STANDARD_QUESTION });
 
@@ -114,6 +194,36 @@ describe('answerQuestion', () => {
       declineReason: 'verification_failed',
       citations: [],
     });
+    // Two drafts and one trim, never more.
+    expect(deps.models.model('answer').calls).toHaveLength(3);
+  });
+
+  it('declines when nothing is left after trimming, without verifying again', async () => {
+    deps.models.script('grade', gradeRelevant('kb-024'));
+    deps.models.script(
+      'answer',
+      STANDARD_DRAFT,
+      STANDARD_DRAFT,
+      draft({ status: 'declined', answer: '', cites: [] }),
+    );
+    const rejected = { supported: false, unsupportedClaims: ['250 actions'] };
+    deps.models.script('verify', rejected, rejected);
+
+    const response = await answerQuestion(deps, { question: STANDARD_QUESTION });
+
+    expect(response).toMatchObject({ outcome: 'declined', declineReason: 'verification_failed' });
+    expect(deps.models.model('verify').calls).toHaveLength(2);
+  });
+
+  it('declines without trimming when the judge rejects the last draft without naming a claim', async () => {
+    deps.models.script('grade', gradeRelevant('kb-024'));
+    deps.models.script('answer', STANDARD_DRAFT, STANDARD_DRAFT);
+    const rejected = { supported: false, unsupportedClaims: [] };
+    deps.models.script('verify', rejected, rejected);
+
+    const response = await answerQuestion(deps, { question: STANDARD_QUESTION });
+
+    expect(response).toMatchObject({ outcome: 'declined', declineReason: 'verification_failed' });
     expect(deps.models.model('answer').calls).toHaveLength(2);
   });
 

@@ -77,6 +77,30 @@ export function draft(spec: DraftSpec): ScriptedReply {
   };
 }
 
+/**
+ * A scripted `trim` reply (C22): the given answer, keeping the last draft's citations as the trim
+ * prompt lists them (`[n] source s: "quote"`).
+ */
+export function trimmed(spec: {
+  answer: string;
+  status?: 'answered' | 'partial';
+  missingPart?: string;
+}): ScriptedReply {
+  return (messages) => {
+    const prompt = promptText(messages);
+    const citations = [...prompt.matchAll(/^\[\d+\] source (\d+): "(.*)"$/gm)].map((m) => ({
+      source: Number(m[1]),
+      quote: m[2] ?? '',
+    }));
+    return {
+      status: spec.status ?? 'answered',
+      answer: spec.answer,
+      citations,
+      missingPart: spec.missingPart ?? '',
+    };
+  };
+}
+
 export const supported: ScriptedReply = { supported: true, unsupportedClaims: [] };
 
 /** Seeds chunks and fake embeddings for the 30 seeded articles (what the worker does at start). */

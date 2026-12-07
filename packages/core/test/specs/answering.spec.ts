@@ -17,6 +17,7 @@ import {
   indexKnowledgeBase,
   promptsOf,
   supported,
+  trimmed,
 } from '../support/answer-scripts.ts';
 import { currentVersion } from '../support/kb-fixtures.ts';
 import { describeSpec, loadSpec } from './support/harness.ts';
@@ -260,6 +261,52 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline }) => {
         expect(deps.models.model('answer').calls).toHaveLength(2);
         // The judge never ran: both drafts already failed the deterministic quote check.
         expect(deps.models.model('verify').calls).toHaveLength(0);
+      });
+    },
+  );
+
+  Scenario(
+    'Claims the judge still rejects in the last draft are removed instead of declining the answer',
+    ({ Given, When, Then, And }) => {
+      const supportedPart = 'The Standard plan includes 250 actions per month [1].';
+      Given(
+        'every draft from the answer model adds "Extra actions cost $5." to a supported answer',
+        () => {
+          const withExtra = draft({
+            answer: `${supportedPart} Extra actions cost $5.`,
+            cites: [['kb-024', 'Standard: 250 actions per month']],
+          });
+          deps.models.script('grade', gradeRelevant('kb-024'));
+          deps.models.script('answer', withExtra, withExtra, trimmed({ answer: supportedPart }));
+        },
+      );
+      And('the verify judge rejects "Extra actions cost $5" each time', () => {
+        const rejected = { supported: false, unsupportedClaims: ['Extra actions cost $5'] };
+        deps.models.script('verify', rejected, rejected, supported);
+      });
+      When(
+        'a support agent asks "How many automation actions does the Standard plan include?"',
+        async () => {
+          response = await answerQuestion(deps, { question: STANDARD_QUESTION });
+        },
+      );
+      Then('the rejected claim is removed and the rest is verified again', () => {
+        expect(response.answer).not.toContain('$5');
+        expect(promptsOf(deps, 'answer')[2]).toContain('- Extra actions cost $5');
+        expect(deps.models.model('verify').calls).toHaveLength(3);
+      });
+      And(
+        "the outcome is \"partial\" with a note that some details couldn't be verified",
+        () => {
+          expect(response).toMatchObject({ outcome: 'partial', declineReason: null });
+          expect(response.answer).toContain(
+            "Some details couldn't be verified against the knowledge base, so they were left out.",
+          );
+          expect(response.citations).toHaveLength(1);
+        },
+      );
+      And('the question is not recorded as a knowledge gap', async () => {
+        expect((await listGaps(deps)).items).toEqual([]);
       });
     },
   );
