@@ -24,7 +24,7 @@ import type { CoreDeps } from '../deps.ts';
 import { NotFoundError } from '../errors.ts';
 import {
   type VersionToPublish,
-  contentOf,
+  articleContentFrom,
   lockArticleForWrite,
   publishVersion,
   toOutdatedOnVersionConflict,
@@ -208,7 +208,7 @@ export function editArticle(
   request: UpdateArticleRequest,
 ): Promise<ArticleDetail> {
   return writeArticle(deps, articleId, request.baseVersionId, (current) => ({
-    ...contentOf(current),
+    ...articleContentFrom(current),
     title: request.title,
     category: request.category,
     tags: request.tags,
@@ -229,7 +229,7 @@ export function archiveArticle(
   request: ArchiveArticleRequest,
 ): Promise<ArticleDetail> {
   return writeArticle(deps, articleId, request.baseVersionId, (current) => ({
-    ...contentOf(current),
+    ...articleContentFrom(current),
     status: 'archived',
     source: 'manual',
     author: request.author,
@@ -249,7 +249,7 @@ export async function rollbackArticle(
   // Versions are append-only, so the one to copy can be read before the transaction.
   const target = await findVersion(deps.db, articleId, request.toVersionId);
   return writeArticle(deps, articleId, request.baseVersionId, () => ({
-    ...contentOf(target),
+    ...articleContentFrom(target),
     source: 'rollback',
     rolledBackFromVersionId: target.id,
     author: request.author,

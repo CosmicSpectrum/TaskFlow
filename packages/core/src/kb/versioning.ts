@@ -56,8 +56,8 @@ export type VersionToPublish = Omit<
 > &
   Partial<Pick<ArticleVersionRow, 'proposalId' | 'rolledBackFromVersionId'>>;
 
-/** The part of a version that a new version can copy from it. */
-export function contentOf(version: ArticleVersionRow) {
+/** The article content of a version row: what a new version can copy from it. */
+export function articleContentFrom(version: ArticleVersionRow) {
   const { title, category, tags, url, bodyMd, status } = version;
   return { title, category, tags, url, bodyMd, status };
 }

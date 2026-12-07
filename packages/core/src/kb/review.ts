@@ -23,7 +23,7 @@ import { JOBS } from '../queue/jobs.ts';
 import { InvalidReviewError } from './errors.ts';
 import { getProposal } from './proposals.ts';
 import {
-  contentOf,
+  articleContentFrom,
   lockArticleForWrite,
   publishVersion,
   toOutdatedOnVersionConflict,
@@ -105,7 +105,7 @@ async function applyProposal(
       ? { status: 'archived' as const }
       : contentToPublish(proposal, request);
   const versionId = await publishVersion(deps, tx, {
-    ...contentOf(base),
+    ...articleContentFrom(base),
     ...overrides,
     ...provenance,
     articleId,
