@@ -13,6 +13,7 @@ import {
   reviewLessons,
 } from '../src/index.ts';
 import { asc, count, eq, sql } from '../src/orm.ts';
+import { runMigrations } from '../src/migrate.ts';
 import { loadSeedArticles, seedArticles } from '../src/seed.ts';
 import { resetDatabase, startTestDatabase, type TestDatabase } from '../src/testing.ts';
 
@@ -59,6 +60,10 @@ describe('migrations', () => {
       'questions',
       'review_lessons',
     ]);
+  });
+
+  it('can run concurrently (advisory lock) and again without changes', async () => {
+    await Promise.all([runMigrations(testDb.url), runMigrations(testDb.url)]);
   });
 });
 

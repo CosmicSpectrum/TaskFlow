@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 
@@ -10,19 +11,21 @@ const MIGRATION_LOCK_KEY = 726_351_001;
 
 /**
  * Applies the committed migrations in `migrations/` (journal in the `drizzle` schema).
- * Safe to call repeatedly and concurrently: runs hold a Postgres advisory lock.
+ * Safe to call repeatedly and concurrently: runs hold a Postgres advisory lock. The lock belongs to a
+ * session, so lock, migrate and unlock all run on one dedicated connection.
  */
 export async function runMigrations(url: string): Promise<void> {
-  const db = createDb(url, { max: 1, applicationName: 'kb-migrate' });
+  const client = new pg.Client({ connectionString: url, application_name: 'kb-migrate' });
+  await client.connect();
   try {
-    await db.execute(sql`SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`);
+    await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
     try {
-      await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
+      await migrate(drizzle({ client }), { migrationsFolder: MIGRATIONS_DIR });
     } finally {
-      await db.execute(sql`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`);
+      await client.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]);
     }
   } finally {
-    await db.$client.end();
+    await client.end();
   }
 }
 
