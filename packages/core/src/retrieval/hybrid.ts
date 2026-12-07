@@ -118,9 +118,10 @@ interface HitRow extends Record<string, unknown> {
  * (always true by the indexing invariant; the join makes it a guarantee).
  *
  * Keyword leg: `websearch_to_tsquery('english', q)` parses the text (stemming, stop words, quoted
- * phrases); its AND operators are turned into OR so a natural-language question still matches
- * articles that contain only some of its terms, and `ts_rank_cd` (cover density) ranks articles that
- * contain more of them, closer together, higher.
+ * phrases, `-term` negation) into terms joined by AND. The plain terms are OR-ed instead, so a
+ * natural-language question still matches articles that contain only some of them, while negated
+ * terms stay AND-ed: `pro -standard limits` → `('pro' | 'limit') & !'standard'`. `ts_rank_cd` (cover
+ * density) ranks articles that contain more of the terms, closer together, higher.
  */
 export function hybridSearchSql(params: {
   query: string;
@@ -133,8 +134,12 @@ export function hybridSearchSql(params: {
 
   const keywordCte = sql`
     q AS (
-      SELECT CASE WHEN numnode(w) = 0 THEN w ELSE replace(w::text, ' & ', ' | ')::tsquery END AS query
-      FROM websearch_to_tsquery('english', ${query}::text) AS w
+      SELECT concat_ws(' & ',
+               '(' || string_agg(term, ' | ') FILTER (WHERE term NOT LIKE '!%') || ')',
+               string_agg(term, ' & ') FILTER (WHERE term LIKE '!%')
+             )::tsquery AS query
+      FROM regexp_split_to_table(websearch_to_tsquery('english', ${query}::text)::text, ' & ') AS term
+      WHERE term <> ''
     ),
     keyword_hits AS (
       SELECT s.id, row_number() OVER (ORDER BY s.rank_cd DESC, s.id) AS rank

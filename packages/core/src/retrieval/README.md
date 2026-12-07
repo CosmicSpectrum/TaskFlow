@@ -7,9 +7,10 @@ One parameterized SQL query (`hybridSearchSql`) per search:
    (default 40), so the query runs in a transaction that sets it to N for that query only
    (`set_config('hnsw.ef_search', N, true)`, the parameterized form of `SET LOCAL`; capped at 1000).
 2. **Keyword leg** — `websearch_to_tsquery('english', :text)` on the generated `tsv` column (GIN index),
-   ranked by `ts_rank_cd`, top N candidates. The parsed query's ANDs are turned into ORs, so a
-   natural-language question matches articles containing only some of its terms; cover-density ranking
-   still puts articles with more (and closer) terms first.
+   ranked by `ts_rank_cd`, top N candidates. The parsed query's plain terms are OR-ed instead of
+   AND-ed, so a natural-language question matches articles containing only some of its terms;
+   negations stay AND-ed (`pro -standard limits` → `('pro' | 'limit') & !'standard'`). Cover-density
+   ranking still puts articles with more (and closer) terms first.
 3. **Reciprocal Rank Fusion** — `score = Σ 1 / (60 + rank)` over the two legs; a chunk found by both
    wins. Ties are broken by chunk id, so results are deterministic.
 4. A final join keeps only chunks whose version is the article's current version and `active`

@@ -116,6 +116,18 @@ describe('keyword-only fallback (C1)', () => {
     expectRrfScores(result.hits);
   });
 
+  it('ORs plain terms but keeps negated terms excluded', async () => {
+    const noKey = createTestDeps({ db: testDb.db, llmConfigured: false });
+    const { hits } = await searchChunks(noKey, 'pro -standard limits', { k: 30 });
+    expect(hits.length).toBeGreaterThan(0);
+    for (const hit of hits) {
+      expect(`${hit.title} ${hit.content}`.toLowerCase()).not.toContain('standard');
+    }
+    // Without the negation the same terms do find articles that mention Standard.
+    const all = await searchChunks(noKey, 'pro limits', { k: 30 });
+    expect(all.hits.some((h) => h.content.includes('Standard'))).toBe(true);
+  });
+
   it('works when the query embedding fails', async () => {
     deps.models.embeddingModel.failing = true;
     try {
