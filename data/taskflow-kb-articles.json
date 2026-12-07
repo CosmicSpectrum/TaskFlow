@@ -1,0 +1,272 @@
+[
+  {
+    "id": "kb-001",
+    "title": "What is a board?",
+    "category": "Boards",
+    "tags": ["boards", "basics", "items", "groups", "columns"],
+    "url": "https://help.taskflow.example/articles/kb-001-what-is-a-board",
+    "updated_at": "2026-02-10",
+    "body": "A board is the place where your team manages any kind of work in TaskFlow, from a marketing campaign to a product roadmap.\n\nEvery board is made of:\n\n- **Items**: the rows of the board. Each item is a task, project, or anything you need to track.\n- **Groups**: sections that organize items, for example by week, stage, or team.\n- **Columns**: the fields that hold information about each item, such as status, owner, or due date.\n\nYou can look at the same board data in different ways using board views, such as Table, Kanban, or Timeline. To save time, you can add automations that do repetitive work for you, like notifying someone when a task is done.\n\nOn the Free plan you can create up to 3 boards. All paid plans include unlimited boards."
+  },
+  {
+    "id": "kb-002",
+    "title": "Create a new board",
+    "category": "Boards",
+    "tags": ["boards", "create", "getting started"],
+    "url": "https://help.taskflow.example/articles/kb-002-create-a-new-board",
+    "updated_at": "2026-03-02",
+    "body": "To create a new board:\n\n1. Click the **+ New** button in the left sidebar.\n2. Select **Board**.\n3. Give your board a name and choose who can see it: **Main**, **Private**, or **Shareable**. See 'Board types: Main, Private, and Shareable' for the differences.\n4. Click **Create board**.\n\nYour new board opens with one group, a few sample items, and the default columns: Owner, Status, and Due date. You can rename, delete, or add columns at any time.\n\nPrefer not to start from scratch? Choose **Start from a template** in step 2 to pick one of the ready-made board templates.\n\n**Note:** On the Free plan you can have up to 3 active boards. Archived boards don't count toward this limit."
+  },
+  {
+    "id": "kb-003",
+    "title": "Board types: Main, Private, and Shareable",
+    "category": "Boards",
+    "tags": ["boards", "board types", "private", "shareable", "permissions"],
+    "url": "https://help.taskflow.example/articles/kb-003-board-types",
+    "updated_at": "2026-01-18",
+    "body": "When you create a board, you choose one of three board types. You can change the type later from the board menu (**...** > **Change board type**).\n\n**Main board** (all plans)\nVisible to every team member in your account. Use it for work that the whole company can see.\n\n**Private board** (Pro and Enterprise)\nVisible only to people you invite. Use it for sensitive work like hiring or budgets. Private boards are marked with a lock icon.\n\n**Shareable board** (Standard plan and above)\nLets you invite guests from outside your company, such as clients or freelancers. Guests only see the shareable boards they're invited to. Shareable boards are marked with a globe icon.\n\nOnly board owners can change the board type."
+  },
+  {
+    "id": "kb-004",
+    "title": "Groups and items: organizing your board",
+    "category": "Boards",
+    "tags": ["boards", "groups", "items", "organize"],
+    "url": "https://help.taskflow.example/articles/kb-004-groups-and-items",
+    "updated_at": "2025-11-04",
+    "body": "Boards are organized into **groups** and **items**.\n\n**Items** are the rows of your board. To add an item, click **+ Add item** at the bottom of any group and type a name.\n\n**Groups** are color-coded sections that hold items. Teams often use groups for time periods (This week, Next week), stages (To do, Doing, Done), or teams.\n\nTo work with groups:\n\n- **Add a group:** click **Add new group** at the bottom of the board.\n- **Rename or recolor:** click the group's name or color dot.\n- **Move items between groups:** drag and drop items, or use the item menu (**...** > **Move to group**).\n- **Collapse a group:** click the arrow next to its name.\n\nTip: automations can move items between groups for you, for example 'When status changes to Done, move item to group Completed.'"
+  },
+  {
+    "id": "kb-005",
+    "title": "Add and manage columns",
+    "category": "Boards",
+    "tags": ["boards", "columns", "column types"],
+    "url": "https://help.taskflow.example/articles/kb-005-add-and-manage-columns",
+    "updated_at": "2026-04-21",
+    "body": "Columns hold the information about each item. TaskFlow offers more than 20 column types, including:\n\n- **Status**: track progress with colored labels\n- **People**: assign owners\n- **Date** and **Timeline**: set due dates or date ranges\n- **Numbers**, **Text**, and **Long text**\n- **Dropdown** and **Tags**\n- **Files** and **Link**\n- **Dependency** (Pro and Enterprise): link items that depend on each other\n\nTo add a column, click the **+** at the right end of the column headers and pick a type.\n\nTo manage a column, click the arrow next to its name. From there you can rename, duplicate, hide, sort by, or delete the column. Deleted columns can be restored from the board's trash for 30 days.\n\nEach board can have up to 200 columns."
+  },
+  {
+    "id": "kb-006",
+    "title": "Status column: labels and colors",
+    "category": "Boards",
+    "tags": ["columns", "status", "labels"],
+    "url": "https://help.taskflow.example/articles/kb-006-status-column",
+    "updated_at": "2025-09-15",
+    "body": "The Status column shows the state of each item using colored labels. New boards start with three labels: **Working on it** (orange), **Stuck** (red), and **Done** (green).\n\nTo edit labels:\n\n1. Click any status cell.\n2. Select **Edit labels**.\n3. Rename labels, change colors, or click **+ New label** to add one.\n\nEach Status column can have up to 40 labels.\n\nYou can mark one or more labels as 'done' labels. Items with a done label are counted as complete in dashboards and progress bars.\n\nStatus changes are the most popular way to trigger automations, for example 'When status changes to Stuck, notify the item owner.'"
+  },
+  {
+    "id": "kb-007",
+    "title": "Board permissions",
+    "category": "Boards",
+    "tags": ["boards", "permissions", "members", "guests", "admin"],
+    "url": "https://help.taskflow.example/articles/kb-007-board-permissions",
+    "updated_at": "2026-05-12",
+    "body": "Board permissions control what members can do on a board. Only board owners can change them, from the board menu (**...** > **Board permissions**).\n\nThere are four permission levels:\n\n- **Edit everything** (default): members can change content and board structure, such as columns, groups, and automations.\n- **Edit content**: members can edit items but can't change the board structure.\n- **Edit assigned items only** (Pro and Enterprise): members can edit only the items where they're assigned in a People column.\n- **View only** (Pro and Enterprise): members can view the board and write updates, but can't edit items.\n\nBoard owners always have full access.\n\nGuests on shareable boards have their own fixed permissions. They can view the board and edit items assigned to them, but they can't write updates (comments) or change the board structure."
+  },
+  {
+    "id": "kb-008",
+    "title": "Invite guests to a shareable board",
+    "category": "Boards",
+    "tags": ["boards", "guests", "shareable", "invite", "external"],
+    "url": "https://help.taskflow.example/articles/kb-008-invite-guests",
+    "updated_at": "2026-05-12",
+    "body": "Guests are people outside your company, such as clients or freelancers, whom you can invite to collaborate on a specific board.\n\nGuests can be invited to **shareable boards** only, on the Standard plan and above.\n\nTo invite a guest:\n\n1. Open a shareable board (marked with a globe icon).\n2. Click **Invite** in the top-right corner.\n3. Enter the guest's email address and click **Invite**.\n\n**What guests can do:**\n\n- View the board they were invited to\n- Edit items assigned to them\n- Upload files to items assigned to them\n\n**What guests can't do:**\n\n- Write updates (comments) on items\n- Create or edit automations\n- See any other boards in your account\n\nGuests are free and don't count toward your paid seats."
+  },
+  {
+    "id": "kb-009",
+    "title": "Sharing a board with people outside your team",
+    "category": "Boards",
+    "tags": ["boards", "guests", "shareable", "external", "clients"],
+    "url": "https://help.taskflow.example/articles/kb-009-sharing-boards-externally",
+    "updated_at": "2024-03-11",
+    "body": "If you want to work with clients or partners on TaskFlow, you can share a board with them as guests.\n\nTo share a board externally, the board must be a shareable board. Open the board, click **Invite**, and enter the person's email address.\n\nGuests have view-only access. They can see the board and its items, but they can't edit items or write updates.\n\nIf you need an external person to edit items, invite them as a full member instead. Members count toward your paid seats.\n\nShareable boards are available on the Standard plan and above."
+  },
+  {
+    "id": "kb-010",
+    "title": "Archive, delete, and restore boards",
+    "category": "Boards",
+    "tags": ["boards", "archive", "delete", "restore", "trash"],
+    "url": "https://help.taskflow.example/articles/kb-010-archive-delete-restore",
+    "updated_at": "2026-02-27",
+    "body": "When you no longer need a board, you can archive it or delete it.\n\n**Archive a board**\nArchiving hides the board but keeps all its data. Open the board menu (**...**) and select **Archive**. Archived boards can be restored at any time from **Archive** in the left sidebar.\n\n**Delete a board**\nDeleting moves the board to the trash. Open the board menu (**...**) and select **Delete**. Deleted boards stay in the trash for 30 days and can be restored during that time. After 30 days, they're permanently deleted.\n\n**What happens to automations?**\nAutomations on archived or deleted boards stop running and don't use any of your monthly automation actions. If you restore the board, its automations start running again.\n\nOnly board owners and account admins can archive or delete a board."
+  },
+  {
+    "id": "kb-011",
+    "title": "Board templates",
+    "category": "Boards",
+    "tags": ["boards", "templates", "getting started"],
+    "url": "https://help.taskflow.example/articles/kb-011-board-templates",
+    "updated_at": "2026-06-03",
+    "body": "Templates are ready-made boards with groups, columns, and sample items already set up. They're the quickest way to get started.\n\nTo use a template:\n\n1. Click **+ New** in the left sidebar and select **Board**.\n2. Click **Start from a template**.\n3. Browse by category, such as Project management, Marketing, or HR, and click **Use template**.\n\nSome templates include automations and integrations. These only work on the Standard plan and above. On the Free and Basic plans, the template is created without them.\n\nYou can also save any board as your own template: open the board menu (**...**) and select **Save as template**. Custom templates are available on the Pro and Enterprise plans."
+  },
+  {
+    "id": "kb-012",
+    "title": "Duplicate a board",
+    "category": "Boards",
+    "tags": ["boards", "duplicate", "copy"],
+    "url": "https://help.taskflow.example/articles/kb-012-duplicate-a-board",
+    "updated_at": "2025-12-09",
+    "body": "Duplicating a board creates a copy you can reuse, for example for a new project or a new quarter.\n\nTo duplicate a board:\n\n1. Open the board menu (**...**).\n2. Select **Duplicate board**.\n3. Choose what to copy:\n   - **Structure only**: groups and columns, without items\n   - **Structure and items**\n   - **Structure, items, and updates**\n4. Click **Duplicate**.\n\nThe new board is named 'Duplicate of [board name]', and you become its owner.\n\nAutomations are copied too, but they're turned off in the new board so they don't run by surprise. Turn them on from the **Automations** center when you're ready.\n\nBoards with more than 5,000 items can't be duplicated with their items."
+  },
+  {
+    "id": "kb-013",
+    "title": "Board activity log",
+    "category": "Boards",
+    "tags": ["boards", "activity log", "history", "audit"],
+    "url": "https://help.taskflow.example/articles/kb-013-board-activity-log",
+    "updated_at": "2026-03-30",
+    "body": "The activity log shows every change made on a board: who changed what, and when.\n\nTo open it, click the clock icon in the top-right corner of the board, or open the board menu (**...**) and select **Activity log**.\n\nYou can filter the log by person, column, or date. Changes made by automations are shown with the user **TaskFlow Automations**.\n\nHow far back the activity log goes depends on your plan:\n\n- **Free and Basic:** 7 days\n- **Standard:** 30 days\n- **Pro:** 1 year\n- **Enterprise:** 5 years\n\nThe activity log shows changes to items, columns, and board members. It doesn't show automations that ran without changing anything, or automations that failed."
+  },
+  {
+    "id": "kb-014",
+    "title": "Subitems",
+    "category": "Boards",
+    "tags": ["boards", "subitems", "items"],
+    "url": "https://help.taskflow.example/articles/kb-014-subitems",
+    "updated_at": "2026-01-25",
+    "body": "Subitems let you break an item into smaller steps. For example, a 'Launch website' item could have subitems for design, copy, and testing.\n\nTo add a subitem, click the arrow to the left of an item name, then click **+ Add subitem**.\n\nSubitems have their own columns, separate from the main board. To add columns to subitems, open any subitem and click the **+** in the subitem column headers.\n\nThings to know:\n\n- Each item can have up to 100 subitems.\n- Automations can be triggered by subitem changes, for example 'When all subitems are Done, set the parent item's status to Done.'\n- Subitems aren't shown in Calendar, Timeline, or Classic Gantt views."
+  },
+  {
+    "id": "kb-015",
+    "title": "Board views overview",
+    "category": "Views",
+    "tags": ["views", "table", "kanban", "calendar", "timeline", "gantt"],
+    "url": "https://help.taskflow.example/articles/kb-015-board-views-overview",
+    "updated_at": "2026-04-08",
+    "body": "Board views let you look at the same board data in different ways. Each board starts with the **Table** view, and you can add more views from the **+** next to the view tabs.\n\nAvailable views:\n\n- **Table** (all plans): the classic spreadsheet-style view\n- **Kanban** (all plans): cards organized into columns by status\n- **Calendar** (Basic and above): items on a monthly or weekly calendar\n- **Timeline** (Standard and above): items as bars across time\n- **Classic Gantt** (Pro and Enterprise): a Gantt chart with dependencies and a critical path\n\nViews only change how the data is shown. Any change you make in a view, such as moving a card or a bar, updates the board itself.\n\nEach board can have up to 25 views."
+  },
+  {
+    "id": "kb-016",
+    "title": "Kanban view",
+    "category": "Views",
+    "tags": ["views", "kanban", "cards"],
+    "url": "https://help.taskflow.example/articles/kb-016-kanban-view",
+    "updated_at": "2025-10-20",
+    "body": "Kanban view shows your items as cards, organized into columns. It's a great way to see work move through stages.\n\nTo add a Kanban view, click **+** next to the view tabs and select **Kanban**. Kanban is available on all plans.\n\nBy default, cards are grouped by your Status column. You can group them by any Status, People, or Dropdown column instead from **Settings** > **Group cards by**.\n\nTo update an item, drag its card to another column. The item's status (or other grouping column) changes on the board automatically, and this can trigger automations.\n\nYou can choose which columns appear on each card from **Settings** > **Card columns**."
+  },
+  {
+    "id": "kb-017",
+    "title": "Calendar view",
+    "category": "Views",
+    "tags": ["views", "calendar", "dates"],
+    "url": "https://help.taskflow.example/articles/kb-017-calendar-view",
+    "updated_at": "2026-02-14",
+    "body": "Calendar view shows items on a monthly, weekly, or daily calendar based on a Date or Timeline column.\n\nCalendar view is available on the Basic plan and above.\n\nTo add a Calendar view:\n\n1. Click **+** next to the view tabs and select **Calendar**.\n2. Choose which Date or Timeline column to use.\n\nYou can drag items to a different day to change their date. Items without a date appear in the **Unscheduled** list on the right, where you can drag them onto the calendar.\n\nTo share deadlines with people who don't use TaskFlow, you can export the calendar to Google Calendar or Outlook from **Settings** > **Sync calendar**."
+  },
+  {
+    "id": "kb-018",
+    "title": "Timeline view",
+    "category": "Views",
+    "tags": ["views", "timeline", "planning", "dates"],
+    "url": "https://help.taskflow.example/articles/kb-018-timeline-view",
+    "updated_at": "2026-04-08",
+    "body": "Timeline view shows items as bars across time, so you can see how work is spread out and spot overlaps.\n\nTimeline view is available on the Standard plan and above. It needs a **Timeline** column, or a pair of start and end **Date** columns.\n\nTo add a Timeline view, click **+** next to the view tabs and select **Timeline**.\n\nIn Timeline view you can:\n\n- Drag a bar to change its dates\n- Drag the edges of a bar to make it longer or shorter\n- Zoom between days, weeks, months, and quarters\n- Color bars by status, owner, or group\n\n**Note:** Timeline view doesn't show dependencies between items. To work with dependencies, use the Classic Gantt view (Pro and Enterprise)."
+  },
+  {
+    "id": "kb-019",
+    "title": "Using the Classic Gantt view",
+    "category": "Views",
+    "tags": ["views", "gantt", "dependencies", "critical path", "baselines"],
+    "url": "https://help.taskflow.example/articles/kb-019-classic-gantt-view",
+    "updated_at": "2025-08-19",
+    "body": "Classic Gantt view shows your items on a Gantt chart, including the dependencies between them and the project's critical path.\n\nClassic Gantt is available on the Pro and Enterprise plans. It needs a **Timeline** column on the board.\n\nTo add it, click **+** next to the view tabs and select **Classic Gantt**.\n\nIn Classic Gantt you can:\n\n- Drag bars to change dates\n- Draw a line between two bars to create a dependency\n- Turn on **Critical path** to highlight the tasks that affect your end date\n- Add **Baselines** to compare your current plan with the original one\n- Export the chart as a PDF or image\n\nTo learn how dependencies behave when dates change, see 'Set dependencies between items.'"
+  },
+  {
+    "id": "kb-020",
+    "title": "Set dependencies between items",
+    "category": "Views",
+    "tags": ["dependencies", "gantt", "planning", "columns"],
+    "url": "https://help.taskflow.example/articles/kb-020-dependencies",
+    "updated_at": "2025-08-19",
+    "body": "Dependencies let you show that one item can't start until another one is finished. For example, 'Write copy' must be done before 'Design page' can start.\n\nDependencies are available on the Pro and Enterprise plans and can only be set and viewed in the **Classic Gantt** view.\n\nTo create a dependency:\n\n1. Add a **Dependency** column to your board.\n2. Open the Classic Gantt view.\n3. Draw a line from the end of one bar to the start of another.\n\n**When dates change**, TaskFlow can react in one of three ways. Choose one from the Dependency column settings:\n\n- **Flexible**: dependent items move only if they would overlap\n- **Strict**: dependent items always move by the same amount\n- **No action**: dates don't change, but conflicts are shown in red"
+  },
+  {
+    "id": "kb-021",
+    "title": "Introduction to automations",
+    "category": "Automations",
+    "tags": ["automations", "basics", "triggers", "actions"],
+    "url": "https://help.taskflow.example/articles/kb-021-introduction-to-automations",
+    "updated_at": "2026-03-11",
+    "body": "Automations do repetitive work for you, so your team can focus on what matters. Every automation follows a simple recipe:\n\n**When** something happens (the trigger), **and** an optional condition is true, **then** do something (the action).\n\nFor example: 'When status changes to Done, then notify the item owner and move the item to group Completed.'\n\nAutomations are available on the Standard plan and above. To open the Automations center on any board, click **Automate** in the top-right corner.\n\nFrom there you can:\n\n- Pick a ready-made recipe from the recipe library\n- Build a custom automation from scratch\n- Turn existing automations on or off\n\nEach action an automation performs counts toward your account's monthly automation actions. See 'Automation actions and monthly limits.'"
+  },
+  {
+    "id": "kb-022",
+    "title": "Create a custom automation",
+    "category": "Automations",
+    "tags": ["automations", "custom", "triggers", "conditions", "actions"],
+    "url": "https://help.taskflow.example/articles/kb-022-create-a-custom-automation",
+    "updated_at": "2026-03-11",
+    "body": "If none of the ready-made recipes fits your workflow, you can build your own.\n\n1. On your board, click **Automate** in the top-right corner.\n2. Click **Create custom automation**.\n3. Choose a **trigger**, for example 'When a status changes' or 'When a date arrives'.\n4. Optionally, add **conditions**, for example 'and only if Priority is High'.\n5. Add one or more **actions**, for example 'notify someone', 'create an item', or 'move item to group'.\n6. Click **Create automation**.\n\n**Who can create automations?**\nBoard owners, and members with **Edit everything** permissions. Guests can't create or edit automations.\n\n**Tip:** every action in an automation counts toward your monthly automation actions each time it runs. An automation with three actions uses three actions per run."
+  },
+  {
+    "id": "kb-023",
+    "title": "Automation recipes: the most popular templates",
+    "category": "Automations",
+    "tags": ["automations", "recipes", "templates"],
+    "url": "https://help.taskflow.example/articles/kb-023-automation-recipes",
+    "updated_at": "2026-06-17",
+    "body": "Recipes are ready-made automations you can add in a few clicks. Here are the most popular ones:\n\n- **When status changes to Done, move item to group Completed**\n- **When an item is created, assign it to me**\n- **When a date arrives, notify the item owner**\n- **When status changes to Stuck, notify the board owner**\n- **Every Monday, create an item for the weekly report**\n- **When all subitems are Done, set the parent status to Done**\n\nTo use a recipe, click **Automate** on your board, browse the recipe library, and fill in the underlined fields, such as which status or which person.\n\n**Tip for Standard plan users:** your plan includes 250 automation actions per month. Recipes with a single action make your monthly actions go further."
+  },
+  {
+    "id": "kb-024",
+    "title": "Automation actions and monthly limits",
+    "category": "Automations",
+    "tags": ["automations", "limits", "actions", "usage", "plans"],
+    "url": "https://help.taskflow.example/articles/kb-024-automation-actions-and-limits",
+    "updated_at": "2026-01-05",
+    "body": "Each time an automation or integration runs, the actions it performs count toward your account's monthly limit.\n\n**How actions are counted**\n\n- Each action counts once per run. 'When status changes to Done, notify the owner and move the item' uses **2 actions** every time it runs.\n- Triggers and conditions don't count, only actions.\n- Runs that fail don't count.\n- Automations and integrations share the same monthly limit.\n\n**Monthly limits by plan**\n\n- **Free and Basic:** automations aren't available\n- **Standard:** 250 actions per month\n- **Pro:** 25,000 actions per month\n- **Enterprise:** 250,000 actions per month\n\nThe limit applies to your whole account, not to each board. It resets on the first day of every month, and unused actions don't carry over.\n\nAccount admins can check usage at **Admin** > **Usage** > **Automations**."
+  },
+  {
+    "id": "kb-025",
+    "title": "What happens when you reach your automation limit",
+    "category": "Automations",
+    "tags": ["automations", "limits", "paused", "upgrade"],
+    "url": "https://help.taskflow.example/articles/kb-025-reaching-your-automation-limit",
+    "updated_at": "2026-01-05",
+    "body": "When your account uses all of its monthly automation actions, all automations and integrations in the account **pause** until the limit resets on the first day of next month.\n\n**Before you reach the limit**\nAccount admins get an email when the account has used 80% of its monthly actions, and again at 100%.\n\n**While automations are paused**\n\n- Triggers that happen during the pause are not saved. Automations won't 'catch up' when they resume.\n- A yellow banner appears in the Automations center of every board.\n\n**How to get automations running again**\n\n- Wait until the first day of next month, when the limit resets.\n- Upgrade your plan. The new limit applies immediately. For example, moving from Standard (250 actions) to Pro (25,000 actions) resumes your automations right away.\n- Turn off automations you don't need, so next month's actions last longer."
+  },
+  {
+    "id": "kb-026",
+    "title": "Troubleshoot automations that didn't run",
+    "category": "Automations",
+    "tags": ["automations", "troubleshooting", "not working", "activity log"],
+    "url": "https://help.taskflow.example/articles/kb-026-troubleshoot-automations",
+    "updated_at": "2026-05-28",
+    "body": "If an automation didn't run as expected, check these common causes:\n\n1. **The automation is off.** Open **Automate** on the board and make sure the toggle next to the automation is on.\n2. **You've reached your monthly limit.** If a yellow banner appears in the Automations center, your account has used all of its monthly actions. See 'What happens when you reach your automation limit.'\n3. **The condition wasn't met.** Check the 'and only if' part of the automation.\n4. **The person who created it left the account.** Automations created by deactivated users stop running. Recreate the automation.\n5. **A connected column was deleted or renamed.** Edit the automation and choose the column again.\n\n**Checking whether an automation ran**\nTaskFlow doesn't keep a history of automation runs. To see whether an automation made a change, open the board's **Activity log** and filter by the user **TaskFlow Automations**. Automations that failed, or ran without changing anything, don't appear in the activity log.\n\nStill stuck? Contact support with the board link and the automation name."
+  },
+  {
+    "id": "kb-027",
+    "title": "Automations FAQ",
+    "category": "Automations",
+    "tags": ["automations", "faq", "limits", "guests", "integrations"],
+    "url": "https://help.taskflow.example/articles/kb-027-automations-faq",
+    "updated_at": "2026-05-28",
+    "body": "**Which plans include automations?**\nThe Standard, Pro, and Enterprise plans.\n\n**How many automations can I create?**\nThere's no limit on the number of automations. The limit is on the number of actions they perform each month. See 'Automation actions and monthly limits.'\n\n**Do failed automations use actions?**\nNo. Only successful actions count.\n\n**Can I see a list of every time an automation ran?**\nNot at the moment. You can see changes made by automations in the board's Activity log, under the user TaskFlow Automations.\n\n**Do integrations use the same limit?**\nYes. Automations and integrations share one monthly limit for the whole account.\n\n**Can guests create automations?**\nNo. Only board owners and members with Edit everything permissions can.\n\n**Do automations on archived boards keep running?**\nNo. They stop until the board is restored."
+  },
+  {
+    "id": "kb-028",
+    "title": "Integrations overview",
+    "category": "Integrations",
+    "tags": ["integrations", "slack", "gmail", "jira", "github", "limits"],
+    "url": "https://help.taskflow.example/articles/kb-028-integrations-overview",
+    "updated_at": "2026-02-02",
+    "body": "Integrations connect TaskFlow with the other tools your team uses, so information flows between them automatically.\n\nPopular integrations include:\n\n- **Slack**: get notified in a channel when items change\n- **Gmail** and **Outlook**: turn emails into items\n- **Jira** and **GitHub**: sync issues with your board\n- **Zoom**: create a meeting link for an item\n\nIntegrations are available on the Standard plan and above. To add one, click **Integrate** in the top-right corner of a board, choose the tool, and follow the steps to connect your account.\n\nIntegrations work like automations: each action they perform counts toward your account's monthly automation actions (250 on Standard, 25,000 on Pro, and 250,000 on Enterprise)."
+  },
+  {
+    "id": "kb-029",
+    "title": "Connect TaskFlow to Slack",
+    "category": "Integrations",
+    "tags": ["integrations", "slack", "notifications"],
+    "url": "https://help.taskflow.example/articles/kb-029-connect-to-slack",
+    "updated_at": "2026-02-02",
+    "body": "Connect TaskFlow to Slack to keep your team updated without leaving Slack.\n\n**Before you start:** the integration is available on the Standard plan and above. Your Slack workspace admin may need to approve the TaskFlow app.\n\nTo connect Slack:\n\n1. On your board, click **Integrate** and select **Slack**.\n2. Pick a recipe, for example 'When status changes to Done, notify a Slack channel'.\n3. Click **Connect to Slack** and sign in to your Slack workspace.\n4. Choose the channel and the status, then click **Add to board**.\n\nEach message sent to Slack counts as one action toward your monthly automation actions.\n\n**Troubleshooting:** if messages stop arriving, check that the TaskFlow app is still installed in Slack and that the channel wasn't archived or renamed."
+  },
+  {
+    "id": "kb-030",
+    "title": "Plans and pricing: compare plans",
+    "category": "Plans & Billing",
+    "tags": ["plans", "pricing", "billing", "upgrade", "limits"],
+    "url": "https://help.taskflow.example/articles/kb-030-plans-and-pricing",
+    "updated_at": "2026-01-05",
+    "body": "TaskFlow offers five plans. Prices are per seat, per month, billed annually.\n\n**Free** ($0)\nUp to 2 seats and 3 boards. Table and Kanban views.\n\n**Basic** ($9)\nUnlimited boards. Adds Calendar view. No automations or integrations.\n\n**Standard** ($12)\nAdds Timeline view, shareable boards and guests, and automations and integrations with 250 actions per month.\n\n**Pro** ($19)\nAdds private boards, Classic Gantt view with dependencies, advanced board permissions, custom templates, and 25,000 automation actions per month.\n\n**Enterprise** (contact sales)\nAdds 250,000 automation actions per month, 5 years of activity log history, and dedicated support.\n\nYou can upgrade at any time from **Admin** > **Billing**. Upgrades take effect immediately."
+  }
+]

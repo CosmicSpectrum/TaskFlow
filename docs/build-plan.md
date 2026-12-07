@@ -1,0 +1,84 @@
+# Build plan (Approved 2026-12-07)
+
+How the work is split between builders, in what order, and how it lands in `main`.
+Every builder reads [decisions.md](decisions.md) and [data-model.md](data-model.md) first, and must report the small decisions it made.
+
+## Principle: contracts first, then parallel
+
+Parallel builders only stay out of each other's way if the shared seams are fixed first:
+API contracts (`packages/shared`), DB schema (`packages/db`), and the function interfaces of the domain/AI layer (`packages/core`).
+Wave 0 builds those seams; Wave 1 fills them in parallel, each builder owning its own folders.
+
+## New package: `packages/core` (approved)
+
+The answer graph runs in `api`, the change graph runs in `worker`, and the eval runs both in-process.
+So the domain and AI logic can't live inside an app. `packages/core` holds it, one folder per area:
+
+```
+packages/core/src/
+  llm/        model factory per task (config → LangChain model), backoff, fake models for tests
+  indexing/   chunker (+ design note), embedding, indexer, embedding backfill
+  retrieval/  hybrid retriever (pgvector + full-text + RRF) as a LangChain BaseRetriever
+  kb/         versioning services: manual edit, archive, rollback, accept/reject proposal, supersede
+  answer/     answer graph (history window, rewrite, grade, generate, verify, gaps)
+  changes/    change graph (normalize → lessons → candidates → screen → plan → draft → validate)
+  lessons/    lesson extraction + retrieval + compliance check
+  queue/      enqueue/handle interface + pg-boss implementation
+```
+
+Dependency direction: `web → shared` · `api, worker, eval → core → db, shared`.
+
+## Waves
+
+### Wave 0 — Specs + foundation (orchestrated from this session, executed by subagents to protect this session's context)
+
+| Step | Output |
+|---|---|
+| 0a. Gherkin specs | `specs/*.feature`: acceptance criteria + demo script. **You approve before builders start.** |
+| 0b. Repo scaffold | pnpm workspace, strict tsconfig, ESLint/Prettier, Vitest (+ `vitest-cucumber`), `.gitignore`, `.env.example`, `SECURITY.md`, Dependabot, CI workflow, pnpm supply-chain settings |
+| 0c. `packages/shared` | All API request/response zod schemas |
+| 0d. `packages/db` | Drizzle schema per data-model.md, migrations (incl. pgvector), client, idempotent seed from `data/` |
+| 0e. `packages/core` skeleton | Folder layout, typed interfaces + stubs for every module, `llm/` model factory + fake models, `queue/` interface, `indexing/` + `retrieval/` implemented (everything else depends on them) |
+| 0f. Runtime skeleton | Dockerfiles (multi-stage, non-root), `docker-compose.yml` (db, migrate, api, worker, web, changelog-mock), app entrypoints that boot |
+
+Merged to `main` via PR after your review. Everything after this branches from it.
+
+### Wave 1 — Parallel builders
+
+| Builder | Owns | Builds | Key tests |
+|---|---|---|---|
+| **B1 KB services** | `core/kb/` | Manual edit with optimistic lock, archive, rollback, accept/edit-accept/reject in one transaction (embed before txn), supersede marking, `409 outdated` | Integration (Testcontainers): conflicts, rollback, archived never retrieved. Gherkin: versioning scenarios |
+| **B2 Answer graph** | `core/answer/` | History window → rewrite → retrieve → grade → ≤1 retry → generate → verify (quote check + judge) → answer/decline/gap, persist `questions` with trace | Graph paths with fake models; quote normalization unit tests |
+| **B3 Intake & jobs** | `apps/changelog-mock/`, `apps/worker/`, `core/queue/` impl | Mock feed in `published_at` order with drip release, pg-boss poller, change row + job in one txn, manual intake service, worker wiring (concurrency 2), embedding backfill job | Idempotency: same change twice → one job. Gherkin: "processed once" |
+| **B4 Change graph & learning** | `core/changes/`, `core/lessons/` | Full change graph incl. correction detection + combined facts, date-aware drafting, find/replace edits + validation, compliance check, lesson extraction job (prompt with good/bad examples) | Graph paths with fake models; edit applier unit tests |
+| **B5 API** | `apps/api/` | Fastify routes per `shared` contracts, OpenAPI docs, helmet, CORS, rate limits, error → status mapping, "LLM not configured" mode, `/health`, request-id logging | `inject()` route tests |
+
+Parallel-safe because each owns separate folders and builds against Wave 0's interfaces.
+Cross-builder calls go through those interfaces (e.g. B4 enqueues via `core/queue`, B5 calls `core/kb` and `core/answer`).
+
+### Wave 1 (parallel, you) — Grok designer brief
+
+I write the brief (screens, flows, data per screen, states, antd constraint); you run it with Grok. Its output feeds B6.
+
+### Wave 2 — Parallel builders
+
+| Builder | Owns | Builds |
+|---|---|---|
+| **B6 Web** | `apps/web/` | Screens from the Grok designs: library, article view (quote highlight) + editor, version history + rollback, review queue with per-edit reasons + outdated/superseded states + "Why?" panel, changes feed + manual input, chat with citations and follow-ups. TanStack Query hooks over `shared` contracts, `rehype-sanitize` |
+| **B7 Eval** | `eval/` | Fresh-eval-DB runner, 15 questions (I draft from the data, you approve), code checks + LLM judge, printed table + summary (wrong-answer rate, cost) |
+
+### Wave 3 — Integration and delivery (in this session)
+
+`docker compose up` end to end, run the eval, fix what breaks, README (from decisions.md + open points), demo video script from the Gherkin specs, then polish.
+
+## How builders run
+
+- Each builder is a **separate session in its own git worktree and branch**, so you can open, watch and steer any of them.
+- Each finishes with a PR into `main` that lists: what it built, tests, and **every small decision it made**.
+- I review each PR; you approve merges.
+- Suggested models: Opus for B2 and B4 (the agentic core), Sonnet for B1, B3, B5, B6, B7.
+
+## Prerequisites before Wave 1
+
+- **Docker**: Docker Desktop 29.10 + Compose v5.8 installed and verified (2026-12-07).
+- **Gemini API key** in your local `.env` (never in chat or git). Only needed from the first real LLM run.
