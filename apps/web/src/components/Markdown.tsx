@@ -16,13 +16,16 @@ interface MarkdownProps {
   citations?: ReadonlyMap<number, string> | undefined;
 }
 
+/** An app path: one leading slash. `//host` (or `/\\host`) points at another site. */
+const INTERNAL_PATH = /^\/(?![/\\])/;
+
 function Anchor({
   href = '',
   children,
   node: _node,
   ...props
 }: ComponentProps<'a'> & { node?: unknown }) {
-  if (href.startsWith('/')) {
+  if (INTERNAL_PATH.test(href)) {
     return (
       <Link {...props} to={href}>
         {children}

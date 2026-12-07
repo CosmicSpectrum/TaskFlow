@@ -22,9 +22,14 @@ pnpm --filter @kb/web dev      # dev server on :5173, proxies /api to the local 
 
 ## Mock mode
 
-The app uses the real API unless asked otherwise. Add `?mock=1` to any URL to switch that tab to
-sample data (a "Mock data" tag shows in the header); `?mock=0` switches back. State resets on reload.
+Sample data held in memory, for development and for future end-to-end and component tests. It exists
+**only** in the dev server and in builds made with `VITE_API_MOCK=1`; a production build (including
+`docker compose up`) contains neither the mock server nor its data (C16).
 
-`&scenario=` shows a particular state: `nokey`, `empty`, `slow`, `error`, `ratelimit`, `conflict`.
+- Dev server: add `?mock=1` to any URL to switch that tab (a "Mock data" tag shows in the header);
+  `?mock=0` switches back.
+- Mock build: `VITE_API_MOCK=1 pnpm --filter @kb/web build` starts in mock mode.
+- `&scenario=` shows a particular state: `nokey`, `empty`, `slow`, `error`, `ratelimit`, `conflict`.
+- Tests call `createMockFetch()` from `src/mock/server.ts` directly.
 
-`VITE_API_MOCK=1 pnpm --filter @kb/web dev` starts the dev server in mock mode.
+State resets on reload.

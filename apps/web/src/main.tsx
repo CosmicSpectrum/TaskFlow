@@ -15,11 +15,13 @@ if (!container) {
   throw new Error('Root element #root not found');
 }
 
-readMockSwitch();
-if (mockEnabled()) {
-  // Loaded on demand, so the sample data is not part of the normal bundle.
-  const { createMockFetch } = await import('./mock/server.ts');
-  setTransport(createMockFetch({ scenario: mockScenario() }));
+// The condition is written out here so Vite can drop the import from production builds.
+if (import.meta.env.DEV || import.meta.env.VITE_API_MOCK === '1') {
+  readMockSwitch();
+  if (mockEnabled()) {
+    const { createMockFetch } = await import('./mock/server.ts');
+    setTransport(createMockFetch({ scenario: mockScenario() }));
+  }
 }
 
 createRoot(container).render(

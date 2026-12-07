@@ -13,6 +13,7 @@ import MarkdownEditor from '../components/MarkdownEditor.tsx';
 import { LoadError, Page } from '../components/Page.tsx';
 import { lineHunks } from '../lib/diff.ts';
 import { useReviewer } from '../lib/preferences.tsx';
+import { useCopyText } from '../lib/useCopyText.ts';
 
 const contentOf = ({ title, category, tags, bodyMd }: ArticleDetail): ArticleContent => ({
   title,
@@ -29,6 +30,7 @@ function Editor({ latest }: { latest: ArticleDetail }) {
   const author = useReviewer();
   const navigate = useNavigate();
   const { message } = App.useApp();
+  const copy = useCopyText();
   const update = useUpdateArticle(latest.id);
   const [base, setBase] = useState(latest);
   const [content, setContent] = useState(() => contentOf(latest));
@@ -55,12 +57,6 @@ function Editor({ latest }: { latest: ArticleDetail }) {
     setConflictOpen(false);
     update.reset();
   };
-
-  const copy = () =>
-    navigator.clipboard.writeText(content.bodyMd).then(
-      () => void message.success('Your text is on the clipboard'),
-      () => void message.error('Couldn’t copy. Select the text and copy it by hand.'),
-    );
 
   return (
     <Page
@@ -137,7 +133,7 @@ function Editor({ latest }: { latest: ArticleDetail }) {
         title="Someone else changed this article while you were editing"
         footer={
           <Space wrap>
-            <Button onClick={() => void copy()}>Copy my text</Button>
+            <Button onClick={() => void copy(content.bodyMd)}>Copy my text</Button>
             <Button onClick={() => setConflictOpen(false)}>Keep editing</Button>
             <Button type="primary" onClick={reload}>
               Reload their version

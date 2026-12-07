@@ -1,8 +1,8 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Route, Routes, useLocation, useParams } from 'react-router';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { setTransport } from '../src/api/client.ts';
+import { apiRequest, setTransport } from '../src/api/client.ts';
 import { uuid } from '../src/mock/fixtures.ts';
 import { createMockFetch } from '../src/mock/server.ts';
 import { ProposalDrawer } from '../src/pages/review/ProposalDrawer.tsx';
@@ -131,6 +131,30 @@ describe('proposal drawer actions', () => {
     await screen.findByText(/Edited and accepted by Dana/);
     const request = JSON.parse(sent[0]!.body) as { edited: { bodyMd: string } };
     expect(request.edited.bodyMd).toMatch(/Starts December 1\.$/);
+  });
+
+  it('after a 409 on edit & accept, the reviewer can still copy their text', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    open(PENDING);
+    await screen.findByText(/What changes/);
+    fireEvent.click(button(/edit & accept/i));
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Article Markdown',
+    });
+    fireEvent.change(editor, { target: { value: 'My own wording.' } });
+
+    // Someone else saves the article first.
+    const article = await apiRequest('getArticle', { params: { id: 'kb-024' } });
+    await apiRequest('updateArticle', {
+      params: { id: 'kb-024' },
+      body: { ...article, baseVersionId: article.currentVersion.id, author: 'Noa', note: '' },
+    });
+    fireEvent.click(button(/accept edited version/i));
+
+    await screen.findByText('Your edited text wasn’t published');
+    fireEvent.click(button(/copy my text/i));
+    expect(writeText).toHaveBeenCalledWith('My own wording.');
   });
 
   it('regenerates an outdated proposal and moves to the new draft', async () => {

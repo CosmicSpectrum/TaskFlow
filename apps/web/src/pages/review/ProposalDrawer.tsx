@@ -18,6 +18,7 @@ import { LoadError } from '../../components/Page.tsx';
 import { StatusTag, TypeTag } from '../../components/Tags.tsx';
 import { changeLabel } from '../../lib/format.ts';
 import { useReviewer } from '../../lib/preferences.tsx';
+import { useCopyText } from '../../lib/useCopyText.ts';
 import { EditAndAccept } from './EditAndAccept.tsx';
 import { PhaseBanner } from './PhaseBanner.tsx';
 import { ProposalContent } from './ProposalContent.tsx';
@@ -101,6 +102,15 @@ function ProposalDrawerContent({ proposal, onClose, notice }: DrawerContentProps
   const editing = edited !== null && actions.editAndAccept;
   const busy = accept.isPending || reject.isPending;
   const failure = accept.error ?? reject.error;
+  const copy = useCopyText();
+  // Their text can't be published as it stands (409, or the proposal moved on): keep it reachable.
+  const unpublished =
+    edited !== null &&
+    proposal.proposed !== null &&
+    !sameContent(edited, proposal.proposed) &&
+    !accept.isPending &&
+    !accept.isSuccess &&
+    (!actions.editAndAccept || accept.error?.status === 409);
 
   const publish = (content?: ProposedContent) => {
     // Unchanged text is a plain accept, so it doesn't count as feedback.
@@ -190,8 +200,8 @@ function ProposalDrawerContent({ proposal, onClose, notice }: DrawerContentProps
       size={WIDTH}
       onClose={onClose}
       // Esc or a stray click outside must not throw away the reviewer's edits.
-      keyboard={!editing}
-      mask={{ closable: !editing }}
+      keyboard={!editing && !unpublished}
+      mask={{ closable: !editing && !unpublished }}
       title={<Header proposal={proposal} />}
       extra={editing && <Tag color="processing">Editing</Tag>}
       footer={footer}
@@ -199,6 +209,15 @@ function ProposalDrawerContent({ proposal, onClose, notice }: DrawerContentProps
       <div className="kb-stack">
         {notice && <Alert type="success" showIcon title={notice} />}
         {failure && <Alert type="error" showIcon title={failure.message} />}
+        {unpublished && (
+          <Alert
+            type="warning"
+            showIcon
+            title="Your edited text wasn’t published"
+            description="Copy it before you regenerate or close this proposal."
+            action={<Button onClick={() => void copy(edited.bodyMd)}>Copy my text</Button>}
+          />
+        )}
         {regeneration.error && (
           <Alert
             type="error"

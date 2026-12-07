@@ -52,6 +52,22 @@ describe('editHunks', () => {
   });
 });
 
+describe('proposalHunks', () => {
+  const proposed = body.replace('250', '1,500').replace('25,000', '50,000');
+
+  it('uses the edits, with their reasons, when they reproduce the proposed text', () => {
+    const hunks = proposalHunks(body, `${proposed}\n`, edits);
+    expect(hunks.map((hunk) => hunk.reasons)).toEqual([['why Standard: 250'], ['why Pro: 25,000']]);
+  });
+
+  it('shows a plain diff of what gets published when they do not', () => {
+    const published = proposed.replace('Big: 1', 'Big: 2');
+    const hunks = proposalHunks(body, published, edits);
+    expect(hunks.flatMap((hunk) => hunk.after)).toContain('- Big: 2');
+    expect(hunks.every((hunk) => hunk.reasons.length === 0)).toBe(true);
+  });
+});
+
 describe('lineHunks', () => {
   it('is empty for identical text', () => {
     expect(lineHunks(body, body)).toEqual([]);

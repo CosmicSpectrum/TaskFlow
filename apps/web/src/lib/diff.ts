@@ -129,11 +129,27 @@ export function editHunks(base: string, edits: readonly ProposalEdit[]): Hunk[] 
   return dropChangedContext(hunks);
 }
 
-/** Hunks of an update proposal; falls back to a plain diff if the edits don't map onto the base. */
+/** True when applying the edits to `base` gives `proposed` (the content that gets published). */
+function reproduces(base: string, proposed: string, edits: readonly ProposalEdit[]): boolean {
+  const fromEnd = [...edits].sort((a, b) => base.indexOf(b.find) - base.indexOf(a.find));
+  let result = base;
+  for (const { find, replace } of fromEnd) {
+    const start = base.indexOf(find);
+    result = result.slice(0, start) + replace + result.slice(start + find.length);
+  }
+  // The contract trims article bodies, so surrounding whitespace doesn't count.
+  return result.trim() === proposed.trim();
+}
+
+/**
+ * Hunks of an update proposal: one per edit, with its reason. If the edits don't reproduce
+ * `proposed`, they would show something other than what gets published, so a plain diff is shown.
+ */
 export function proposalHunks(
   base: string,
   proposed: string,
   edits: readonly ProposalEdit[],
 ): Hunk[] {
-  return editHunks(base, edits) ?? lineHunks(base, proposed);
+  const hunks = editHunks(base, edits);
+  return hunks && reproduces(base, proposed, edits) ? hunks : lineHunks(base, proposed);
 }

@@ -1,3 +1,4 @@
+import { errorEnvelope } from '@kb/shared';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { Link, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -61,6 +62,30 @@ describe('library', () => {
     await screen.findByText(/I couldn’t find this in the knowledge base/);
     expect(urls.filter((url) => url === 'POST /api/ask')).toHaveLength(1);
     await waitFor(() => expect(where()).toMatch(/^\/ask\?c=/));
+  });
+});
+
+describe('ask: rate limited', () => {
+  it('gives the question back and offers to ask again when the wait is over', async () => {
+    const mock = createMockFetch({ delayMs: 0 });
+    let limited = true;
+    setTransport((url, init) => {
+      if (url !== '/api/ask' || !limited) return mock(url, init);
+      limited = false;
+      const envelope = errorEnvelope('RATE_LIMITED', 'Slow down', { retryAfterSeconds: 1 });
+      return Promise.resolve(new Response(JSON.stringify(envelope), { status: 429 }));
+    });
+    renderApp(routes, { path: '/ask' });
+    const input = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your question' });
+
+    fireEvent.change(input(), { target: { value: 'Salesforce?' } });
+    fireEvent.click(screen.getByRole('button', { name: /send/i }));
+    await screen.findByText('You can ask again in 1 s.');
+    expect(input().value).toBe('Salesforce?');
+
+    fireEvent.click(await screen.findByRole('button', { name: /ask again/i }, { timeout: 3_000 }));
+    await screen.findByText(/I couldn’t find this in the knowledge base/);
+    expect(input().value).toBe('');
   });
 });
 

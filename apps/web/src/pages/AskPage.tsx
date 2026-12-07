@@ -60,8 +60,14 @@ function Progressing() {
   );
 }
 
-/** Counts down the server's `Retry-After`; calls `onDone` at zero. */
-function RateLimited({ seconds, onDone }: { seconds: number; onDone: () => void }) {
+interface RateLimitedProps {
+  seconds: number;
+  onDone: () => void;
+  onRetry: () => void;
+}
+
+/** Counts down the server's `Retry-After`; at zero it calls `onDone` and offers to ask again. */
+function RateLimited({ seconds, onDone, onRetry }: RateLimitedProps) {
   const [left, setLeft] = useState(seconds);
   const done = useEffectEvent(onDone);
   useEffect(() => {
@@ -80,13 +86,20 @@ function RateLimited({ seconds, onDone }: { seconds: number; onDone: () => void 
       title="Too many questions. Try again in a minute."
       description={
         <>
-          You can ask again in {left} s.
+          {left > 0 ? `You can ask again in ${left} s.` : 'You can ask again now.'}
           <Progress
             percent={100 - (left / Math.max(seconds, 1)) * 100}
             strokeColor="var(--ant-color-warning)"
             showInfo={false}
           />
         </>
+      }
+      action={
+        left <= 0 && (
+          <Button size="small" icon={<ReloadOutlined />} onClick={onRetry}>
+            Ask again
+          </Button>
+        )
       }
     />
   );
@@ -149,7 +162,10 @@ export function AskPage() {
       { question, ...(conversationId && { conversationId }) },
       {
         onSuccess: (response) => remember(question, response),
-        onError: (error) => setCoolingDown(error.code === 'RATE_LIMITED'),
+        onError: (error) => {
+          setDraft(question); // give the question back, so it can be edited or resent
+          setCoolingDown(error.code === 'RATE_LIMITED');
+        },
       },
     );
   };
@@ -210,6 +226,7 @@ export function AskPage() {
               <RateLimited
                 seconds={retryAfterSeconds(ask.error)}
                 onDone={() => setCoolingDown(false)}
+                onRetry={() => send(pending.question)}
               />
             )}
             {ask.error && !rateLimited && (

@@ -20,6 +20,16 @@ describe('Markdown safety', () => {
   });
 });
 
+describe('links', () => {
+  it('routes app paths inside the app and treats //host as another site', () => {
+    const container = draw(<Markdown>{'[a](/articles/kb-001) [b](//evil.example/x)'}</Markdown>);
+    const [internal, external] = container.querySelectorAll('a');
+    expect(internal!.getAttribute('target')).toBeNull();
+    expect(external!.getAttribute('target')).toBe('_blank');
+    expect(external!.getAttribute('rel')).toContain('noopener');
+  });
+});
+
 describe('citation landing', () => {
   const body = '**Limits**\n\n- **Standard:** 250 actions per month\n- **Pro:** 25,000 actions';
 
