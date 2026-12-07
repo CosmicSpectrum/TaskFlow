@@ -137,7 +137,10 @@ arrays in `@kb/shared` (`enums.ts`), the single source of truth; adding a value 
 - Embeddings never block a write (C1): chunks are inserted with `embedding = NULL` when embedding fails or no key is set, are keyword-searchable through `tsv` immediately, and the worker backfills them (partial index on `embedding IS NULL`).
 - Embedding columns are `vector(768)`. Env `EMBEDDING_DIMENSIONS` must equal 768 (config validation fails otherwise); changing it needs a new migration and re-embedding.
 - Indexes: HNSW (`vector_cosine_ops`) on chunk and lesson embeddings, GIN on `tsv`, plus status / FK indexes for the queue and review screens.
-- Conflict check on accept / save: `UPDATE articles SET current_version_id = :new WHERE id = :id AND current_version_id = :base`. 0 rows → `409 OUTDATED`.
+- **Write recipe** (manual edit, archive, rollback, accepted update/archive proposal; `lockArticleForWrite` and `toOutdatedOnVersionConflict` in `core/kb`):
+  1. Before the transaction: prepare and embed the chunks (C1).
+  2. In one transaction: `SELECT … FROM articles WHERE id = :id FOR UPDATE` (concurrent writers of the same article queue here), compare `current_version_id` with the write's base version (mismatch → `409 OUTDATED`), insert the version with `version_no` = current + 1, move `current_version_id` to it, replace the chunks.
+  3. Safety net: a `UNIQUE(article_id, version_no)` violation (`23505`) is also reported as `409 OUTDATED`, never a 500.
 - "Outdated" is never stored (C4): a pending proposal is outdated when `base_version_id ≠ articles.current_version_id`. Regenerate inserts a new proposal for the same change + article and marks the old one `superseded`.
 - `UNIQUE(source, external_id)` on `PRODUCT_CHANGES` guarantees each change is processed once.
 - Changes received without an LLM key get `status = waiting_for_ai` and are enqueued when the worker starts with a key (C2).

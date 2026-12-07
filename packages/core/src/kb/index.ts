@@ -1,12 +1,16 @@
 /**
  * KB services (owner: B1, `core/kb/`). Read models for the API and every versioned write (D6, D11).
  *
- * Rules every write follows (docs/data-model.md):
- * - Append-only: a write inserts a new `article_versions` row and moves `articles.current_version_id`
- *   with `UPDATE … WHERE id = :id AND current_version_id = :base`; 0 rows → `OutdatedError` (409).
+ * Rules every write follows (docs/data-model.md, "Write recipe"; `publishVersionFixture` in
+ * `@kb/core/testing` is a working example):
  * - Chunks: `prepareChunks` + `embedChunks` BEFORE the transaction (embedding never blocks the write,
- *   C1: null embeddings are fine), then `replaceChunks(tx, …)` INSIDE it, so the new version is
- *   searchable the moment it commits. Archived versions get no chunks.
+ *   C1: null embeddings are fine). Archived versions get no chunks.
+ * - In ONE transaction: `lockArticleForWrite(tx, articleId, baseVersionId)` (row lock + optimistic
+ *   check → `OutdatedError`, 409) returns the next version number; insert the version (append-only),
+ *   move `articles.current_version_id`, then `replaceChunks(tx, …)`, so the new version is searchable
+ *   the moment it commits.
+ * - Wrap the transaction in `catch (error) { throw await toOutdatedOnVersionConflict(…) }`: a
+ *   UNIQUE(article_id, version_no) violation is reported as `OutdatedError` too, never a 500.
  * - Errors: `NotFoundError`, `OutdatedError`, `NotPendingError` from `../errors.ts` (mapped to the
  *   `@kb/shared` error codes by the API).
  */
@@ -37,6 +41,7 @@ import type { CoreDeps } from '../deps.ts';
 import { NotImplementedError } from '../errors.ts';
 
 export { NotFoundError, NotPendingError, OutdatedError } from '../errors.ts';
+export { lockArticleForWrite, toOutdatedOnVersionConflict } from './versioning.ts';
 
 const OWNER = 'B1 (core/kb)' as const;
 
@@ -172,9 +177,9 @@ export function rollbackArticle(
 }
 
 /**
- * POST /api/proposals/:id/accept (D11). Embed before the transaction; then in ONE transaction: check
- * the proposal is pending (`NotPendingError`), check/move the base version (`OutdatedError`; `create`
- * inserts the next `kb-NNN` article), insert the version (source `proposal`, `proposal_id`, author =
+ * POST /api/proposals/:id/accept (D11). Embed before the transaction; then in ONE transaction: lock
+ * the proposal row (`FOR UPDATE`) and check it is pending (`NotPendingError`), `lockArticleForWrite`
+ * on the base version (`OutdatedError`; `create` inserts the next `kb-NNN` article), insert the version (source `proposal`, `proposal_id`, author =
  * reviewer), replace chunks, mark the proposal accepted (`resulting_version_id`, reviewer, reviewedAt,
  * `reviewer_edited` when `request.edited` is given). Update proposals apply `edits` with `applyEdits`
  * to the base body (or publish `edited` content). After commit: edit-and-accept enqueues

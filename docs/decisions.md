@@ -87,7 +87,7 @@ Schema and rules: see [data-model.md](data-model.md).
 
 - Append-only `article_versions`. Every write (manual edit, accepted proposal, archive, rollback) adds a version and moves `articles.current_version_id`.
 - Archive = a version with `status = archived` (stays in history, rollback restores it, chunks removed so it can't be cited).
-- Optimistic locking: proposals store `base_version_id`; accept/save uses `UPDATE … WHERE current_version_id = :base`. Mismatch → `409 outdated`, UI shows what changed, with a "Regenerate against latest" action (re-runs only drafting for that article). Never a silent merge.
+- Optimistic locking: proposals store `base_version_id`; accept/save locks the article row and checks `current_version_id = :base` ([write recipe](data-model.md#rules)). Mismatch → `409 outdated`, UI shows what changed, with a "Regenerate against latest" action (re-runs only drafting for that article). Never a silent merge.
 - **Rollback is in scope (decided 2026-12-07):** it creates a *new* version copied from an older one. History is never rewritten. Cheap, because it reuses the same write path.
 - Considered: mutable article rows plus an audit log (easier queries, but history becomes a side table and rollback gets harder); automatic three-way merge on conflict (risky with LLM-drafted content, and hides changes from the reviewer).
 

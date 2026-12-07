@@ -1,12 +1,15 @@
 import { articleVersions, articles } from '@kb/db';
-import { and, eq, max } from '@kb/db/orm';
+import { eq } from '@kb/db/orm';
 import type { ArticleCategory, VersionSource, VersionStatus } from '@kb/shared';
 
 import type { CoreDeps } from '../deps.ts';
 import { embedChunks, prepareChunks, replaceChunks } from '../indexing/index.ts';
+import { lockArticleForWrite, toOutdatedOnVersionConflict } from '../kb/versioning.ts';
 
 export interface VersionFixtureInput {
   articleId: string;
+  /** Version the write is based on (the optimistic lock). Default: the current version. */
+  baseVersionId?: string;
   /** Exact find → replace pairs applied to the current body (each `find` must occur). */
   replace?: readonly (readonly [find: string, replace: string])[];
   /** Full new body (instead of `replace`). */
@@ -29,9 +32,10 @@ export interface VersionFixture {
 }
 
 /**
- * TEST-ONLY shortcut that publishes a new version of an existing article the way `core/kb` must
- * (append-only row, pointer moved with an optimistic check, chunks replaced in the same transaction,
- * embeddings computed before it and null when unavailable), without going through the kb services.
+ * TEST-ONLY shortcut that publishes a new version of an existing article with the same write recipe
+ * `core/kb` must use (docs/data-model.md), without going through the kb services: embeddings computed
+ * before the transaction (null when unavailable); inside it, `lockArticleForWrite`, insert the
+ * version, move the pointer, replace the chunks; a version-number conflict becomes `OutdatedError`.
  * Lets builders arrange "kb-024 is at version 2" before B1's services exist. Production writes go
  * through `core/kb` only.
  */
@@ -47,6 +51,7 @@ export async function publishVersionFixture(
     .where(eq(articles.id, input.articleId));
   if (!current) throw new Error(`publishVersionFixture: article ${input.articleId} not found`);
   const base = current.version;
+  const baseVersionId = input.baseVersionId ?? base.id;
 
   let bodyMd = input.bodyMd ?? base.bodyMd;
   for (const [find, replacement] of input.replace ?? []) {
@@ -57,41 +62,38 @@ export async function publishVersionFixture(
   }
   const title = input.title ?? base.title;
   const status = input.status ?? base.status;
-
   const embedded = await embedChunks(deps, await prepareChunks({ title, bodyMd, status }));
 
-  return db.transaction(async (tx) => {
-    const [last] = await tx
-      .select({ n: max(articleVersions.versionNo) })
-      .from(articleVersions)
-      .where(eq(articleVersions.articleId, input.articleId));
-    const versionNo = (last?.n ?? 0) + 1;
-    const [inserted] = await tx
-      .insert(articleVersions)
-      .values({
-        articleId: input.articleId,
-        versionNo,
-        title,
-        category: input.category ?? base.category,
-        tags: input.tags ?? base.tags,
-        url: base.url,
-        bodyMd,
-        status,
-        source: input.source ?? 'manual',
-        author: input.author ?? 'fixture',
-        note: input.note ?? null,
-        rolledBackFromVersionId: null,
-        createdAt: input.createdAt ?? deps.clock.now(),
-      })
-      .returning({ id: articleVersions.id });
-    if (!inserted) throw new Error('publishVersionFixture: insert failed');
-    const moved = await tx
-      .update(articles)
-      .set({ currentVersionId: inserted.id })
-      .where(and(eq(articles.id, input.articleId), eq(articles.currentVersionId, base.id)))
-      .returning({ id: articles.id });
-    if (moved.length !== 1) throw new Error(`publishVersionFixture: ${input.articleId} moved on`);
-    await replaceChunks(tx, input.articleId, inserted.id, embedded);
-    return { versionId: inserted.id, versionNo, bodyMd };
-  });
+  try {
+    return await db.transaction(async (tx) => {
+      const versionNo = await lockArticleForWrite(tx, input.articleId, baseVersionId);
+      const [inserted] = await tx
+        .insert(articleVersions)
+        .values({
+          articleId: input.articleId,
+          versionNo,
+          title,
+          category: input.category ?? base.category,
+          tags: input.tags ?? base.tags,
+          url: base.url,
+          bodyMd,
+          status,
+          source: input.source ?? 'manual',
+          author: input.author ?? 'fixture',
+          note: input.note ?? null,
+          rolledBackFromVersionId: null,
+          createdAt: input.createdAt ?? deps.clock.now(),
+        })
+        .returning({ id: articleVersions.id });
+      if (!inserted) throw new Error('publishVersionFixture: insert failed');
+      await tx
+        .update(articles)
+        .set({ currentVersionId: inserted.id })
+        .where(eq(articles.id, input.articleId));
+      await replaceChunks(tx, input.articleId, inserted.id, embedded);
+      return { versionId: inserted.id, versionNo, bodyMd };
+    });
+  } catch (error) {
+    throw await toOutdatedOnVersionConflict(db, input.articleId, baseVersionId, error);
+  }
 }
