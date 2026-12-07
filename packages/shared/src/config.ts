@@ -13,6 +13,15 @@ const positiveInt = z.coerce.number().int().positive();
 /** Optional sampling temperature (C11): unset = the provider's default, which is recommended. */
 const optionalTemperature = z.coerce.number().min(0).max(2).optional();
 
+/**
+ * How much a model may think before it replies (C20). `default` = send nothing, so the provider
+ * default applies. Gemini 3+ gets the level itself; older Gemini models get a token budget.
+ */
+export const THINKING_LEVELS = ['default', 'minimal', 'low', 'medium', 'high'] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+/** Optional per-task thinking level (C20): unset = the task's code default (`TASK_THINKING_DEFAULTS`). */
+const optionalThinkingLevel = z.enum(THINKING_LEVELS).optional();
+
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'] as const;
 
 /** Supported LLM providers. Only Google (Gemini) is wired up in v1; others are an env change later (D4). */
@@ -41,6 +50,18 @@ export const ConfigSchema = z.object({
   MODEL_SCREEN_TEMPERATURE: optionalTemperature,
   MODEL_DRAFT_TEMPERATURE: optionalTemperature,
   MODEL_JUDGE_TEMPERATURE: optionalTemperature,
+  // Per-task thinking level (C20). Unset = the task's code default in core's `llm/tasks.ts`.
+  THINKING_LEVEL_ANSWER: optionalThinkingLevel,
+  THINKING_LEVEL_REWRITE: optionalThinkingLevel,
+  THINKING_LEVEL_GRADE: optionalThinkingLevel,
+  THINKING_LEVEL_VERIFY: optionalThinkingLevel,
+  THINKING_LEVEL_NORMALIZE: optionalThinkingLevel,
+  THINKING_LEVEL_SCREEN: optionalThinkingLevel,
+  THINKING_LEVEL_PLAN: optionalThinkingLevel,
+  THINKING_LEVEL_DRAFT: optionalThinkingLevel,
+  THINKING_LEVEL_COMPLIANCE: optionalThinkingLevel,
+  THINKING_LEVEL_LESSON: optionalThinkingLevel,
+  THINKING_LEVEL_JUDGE: optionalThinkingLevel,
 
   // --- Database (D2, D12)
   DATABASE_URL: z.url().default('postgres://kb:kb@localhost:5432/knowledge_brain'),

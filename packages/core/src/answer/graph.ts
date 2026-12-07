@@ -2,6 +2,7 @@ import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
 import type { AnswerOutcome, DeclineReason, StoredCitation } from '@kb/shared';
 
 import type { CoreDeps } from '../deps.ts';
+import { invokeWithTimeout } from '../llm/timeout.ts';
 import { searchChunks } from '../retrieval/hybrid.ts';
 import type { TraceRecorder } from '../trace/recorder.ts';
 import { checkDraft, loadVersionTexts } from './check-draft.ts';
@@ -185,14 +186,11 @@ export function buildAnswerGraph(deps: CoreDeps, trace: TraceRecorder) {
   // request or an injection is never recorded as a knowledge gap (C9).
   async function grade(state: State): Promise<Partial<State>> {
     const graded = await trace.step('grade', (step) =>
-      deps.models
-        .chat('grade')
-        .withStructuredOutput(GradeSchema)
-        .invoke(
-          gradeMessages({ question: state.standaloneQuestion, sources: state.retrieved }),
-          step.config,
-        )
-        .then(toGrade),
+      invokeWithTimeout(
+        deps.models.chat('grade').withStructuredOutput(GradeSchema),
+        gradeMessages({ question: state.standaloneQuestion, sources: state.retrieved }),
+        step.config,
+      ).then(toGrade),
     );
     // Off-topic requests and injections end here: declined, never retried, never a gap (C9).
     if (graded.questionType !== 'support') {
@@ -276,13 +274,11 @@ export function buildAnswerGraph(deps: CoreDeps, trace: TraceRecorder) {
         return { articleId: source.articleId, updatedAt: source.updatedAt, quote: c.quote };
       });
       const verdict = await trace.step('verify:judge', (step) =>
-        deps.models
-          .chat('verify')
-          .withStructuredOutput(VerdictSchema)
-          .invoke(
-            verifyMessages({ question: state.standaloneQuestion, answer: draft.answer, citations }),
-            step.config,
-          ),
+        invokeWithTimeout(
+          deps.models.chat('verify').withStructuredOutput(VerdictSchema),
+          verifyMessages({ question: state.standaloneQuestion, answer: draft.answer, citations }),
+          step.config,
+        ),
       );
       if (verdict.supported && verdict.unsupportedClaims.length === 0) {
         return { feedback: null, result: answered(draft, relevant) };

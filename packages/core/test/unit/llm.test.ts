@@ -6,17 +6,22 @@ import { z } from 'zod';
 import { LlmNotConfiguredError } from '../../src/errors.ts';
 import {
   LLM_TASKS,
+  TASK_THINKING_DEFAULTS,
   createModelProvider,
   estimateTokens,
   geminiRetryDelayMs,
+  geminiThinkingConfig,
+  invokeWithTimeout,
   isRetryableLlmError,
   MAX_RETRY_AFTER_MS,
   modelForTask,
   onFailedLlmAttempt,
+  readUsage,
   retryAfterHeaderMs,
   retryAfterMsHeaderMs,
   retryHintMs,
   temperatureForTask,
+  thinkingLevelForTask,
   type LlmTask,
 } from '../../src/llm/index.ts';
 import { ThrowingGoogleEmbeddings } from '../../src/llm/provider.ts';
@@ -38,6 +43,9 @@ describe('model factory', () => {
     const config = parseConfig({});
     expect(modelForTask(config, 'answer')).toBe(config.MODEL_ANSWER);
     expect(modelForTask(config, 'rewrite')).toBe(config.MODEL_SCREEN);
+    // Grade and verify are short judgements: flash-lite since live run 1 (C20).
+    expect(modelForTask(config, 'grade')).toBe(config.MODEL_SCREEN);
+    expect(modelForTask(config, 'verify')).toBe(config.MODEL_SCREEN);
     expect(modelForTask(config, 'screen')).toBe(config.MODEL_SCREEN);
     expect(modelForTask(config, 'draft')).toBe(config.MODEL_DRAFT);
     expect(modelForTask(config, 'judge')).toBe(config.MODEL_JUDGE);
@@ -90,6 +98,179 @@ describe('model factory', () => {
     expect(() => parseConfig({ MODEL_ANSWER_TEMPERATURE: '2.5' })).toThrow(
       /MODEL_ANSWER_TEMPERATURE/,
     );
+  });
+});
+
+describe('thinking level per task (C20)', () => {
+  const thinking = (env: Record<string, string>, task: LlmTask) =>
+    (
+      createModelProvider(parseConfig({ GOOGLE_API_KEY: 'test-key-not-real', ...env })).chat(
+        task,
+      ) as ChatGoogleGenerativeAI
+    ).thinkingConfig;
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('defaults: minimal for short judgements and rewrites, the provider default for the rest', () => {
+    const config = parseConfig({});
+    for (const task of ['grade', 'verify', 'rewrite', 'screen', 'compliance'] as const) {
+      expect(thinkingLevelForTask(config, task)).toBe('minimal');
+    }
+    expect(thinkingLevelForTask(config, 'normalize')).toBe('low');
+    for (const task of ['answer', 'plan', 'draft', 'lesson', 'judge'] as const) {
+      expect(thinkingLevelForTask(config, task)).toBe('default');
+    }
+    expect(Object.keys(TASK_THINKING_DEFAULTS).sort()).toEqual([...LLM_TASKS].sort());
+  });
+
+  it('sends a thinking level to Gemini 3+ and nothing for `default`', () => {
+    expect(thinking({}, 'grade')).toEqual({ thinkingLevel: 'MINIMAL' });
+    expect(thinking({}, 'normalize')).toEqual({ thinkingLevel: 'LOW' });
+    expect(thinking({}, 'answer')).toBeUndefined();
+    expect(thinking({}, 'draft')).toBeUndefined();
+  });
+
+  it('is overridable per task through THINKING_LEVEL_<TASK>', () => {
+    expect(thinking({ THINKING_LEVEL_GRADE: 'default' }, 'grade')).toBeUndefined();
+    expect(thinking({ THINKING_LEVEL_DRAFT: 'high' }, 'draft')).toEqual({ thinkingLevel: 'HIGH' });
+    // Per task, not per model: screen shares grade's model but keeps its own level.
+    expect(thinking({ THINKING_LEVEL_GRADE: 'medium' }, 'screen')).toEqual({
+      thinkingLevel: 'MINIMAL',
+    });
+    expect(() => parseConfig({ THINKING_LEVEL_GRADE: 'none' })).toThrow(/THINKING_LEVEL_GRADE/);
+  });
+
+  it('gives Gemini 2.x a thinking budget instead (Pro models cannot turn thinking off)', () => {
+    expect(geminiThinkingConfig('gemini-2.5-flash-lite', 'minimal')).toEqual({ thinkingBudget: 0 });
+    expect(geminiThinkingConfig('gemini-2.5-pro', 'minimal')).toEqual({ thinkingBudget: 128 });
+    expect(geminiThinkingConfig('models/gemini-2.0-flash', 'low')).toEqual({
+      thinkingBudget: 1024,
+    });
+    expect(geminiThinkingConfig('gemini-3.5-flash-lite', 'medium')).toEqual({
+      thinkingLevel: 'MEDIUM',
+    });
+    expect(geminiThinkingConfig('gemini-2.5-pro', 'default')).toBeUndefined();
+  });
+
+  it('puts the level in the request and records thinking tokens from the reply (fetch stubbed)', async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init: { body: string }) => {
+        bodies.push(JSON.parse(init.body));
+        return Promise.resolve(
+          Response.json({
+            candidates: [
+              {
+                content: { role: 'model', parts: [{ text: 'ok' }] },
+                finishReason: 'STOP',
+                index: 0,
+              },
+            ],
+            // Gemini counts thinking apart from the reply; LangChain only keeps it in the total.
+            usageMetadata: {
+              promptTokenCount: 10,
+              candidatesTokenCount: 3,
+              thoughtsTokenCount: 40,
+              totalTokenCount: 53,
+            },
+          }),
+        );
+      }),
+    );
+    const provider = createModelProvider(parseConfig({ GOOGLE_API_KEY: 'test-key-not-real' }));
+    const trace = new TraceRecorder({ clock: fixedClock() });
+    await trace.step('grade', (step) => provider.chat('grade').invoke('Relevant?', step.config));
+
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({
+      generationConfig: { thinkingConfig: { thinkingLevel: 'MINIMAL' } },
+    });
+    expect(trace.toJSON()[0]).toMatchObject({
+      model: 'gemini-3.5-flash-lite',
+      inputTokens: 10,
+      outputTokens: 3,
+      thinkingTokens: 40,
+    });
+    expect(trace.totalUsage).toEqual({ inputTokens: 10, outputTokens: 3, thinkingTokens: 40 });
+  });
+});
+
+describe('readUsage', () => {
+  it('splits thinking from the visible reply, whichever way the provider reports it', () => {
+    // @langchain/google-genai: thinking only in the total.
+    expect(readUsage({ input_tokens: 10, output_tokens: 3, total_tokens: 53 })).toEqual({
+      inputTokens: 10,
+      outputTokens: 3,
+      thinkingTokens: 40,
+    });
+    // Reasoning inside output_tokens, broken out in output_token_details.
+    expect(
+      readUsage({
+        input_tokens: 10,
+        output_tokens: 43,
+        total_tokens: 53,
+        output_token_details: { reasoning: 40 },
+      }),
+    ).toEqual({ inputTokens: 10, outputTokens: 3, thinkingTokens: 40 });
+    expect(readUsage({ input_tokens: 10, output_tokens: 3, total_tokens: 13 })).toEqual({
+      inputTokens: 10,
+      outputTokens: 3,
+      thinkingTokens: 0,
+    });
+  });
+});
+
+describe('judge timeout (C20)', () => {
+  const Verdict = z.object({ supported: z.boolean() });
+  /** A reply that never comes: the model hangs. */
+  const hang = () => new Promise<never>(() => undefined);
+
+  it('retries once when the call times out', async () => {
+    const model = new ScriptedChatModel({ responses: [hang, { supported: true }] });
+    await expect(
+      invokeWithTimeout(model.withStructuredOutput(Verdict), 'Supported?', {}, 30),
+    ).resolves.toEqual({ supported: true });
+    expect(model.calls).toHaveLength(2);
+  });
+
+  it('fails as before when the retry times out too', async () => {
+    const model = new ScriptedChatModel({ responses: [hang, hang, { supported: true }] });
+    await expect(
+      invokeWithTimeout(model.withStructuredOutput(Verdict), 'Supported?', {}, 30),
+    ).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(model.calls).toHaveLength(2);
+  });
+
+  it('does not retry other errors or a caller abort', async () => {
+    const failing = new ScriptedChatModel({
+      responses: [new Error('bad request'), { supported: true }],
+    });
+    await expect(
+      invokeWithTimeout(failing.withStructuredOutput(Verdict), 'Supported?', {}, 30),
+    ).rejects.toThrow('bad request');
+    expect(failing.calls).toHaveLength(1);
+
+    const aborted = new ScriptedChatModel({ responses: [hang, { supported: true }] });
+    const controller = new AbortController();
+    const call = invokeWithTimeout(
+      aborted.withStructuredOutput(Verdict),
+      'Supported?',
+      { signal: controller.signal },
+      10_000,
+    );
+    controller.abort();
+    await expect(call).rejects.toThrow();
+    expect(aborted.calls.length).toBeLessThanOrEqual(1);
+  });
+
+  it('records thinking tokens from the fake like Gemini reports them', async () => {
+    const model = new ScriptedChatModel({ responses: [{ supported: true }], thinkingTokens: 25 });
+    const trace = new TraceRecorder({ clock: fixedClock() });
+    await trace.step('verify:judge', (step) =>
+      invokeWithTimeout(model.withStructuredOutput(Verdict), 'Supported?', step.config),
+    );
+    expect(trace.toJSON()[0]?.thinkingTokens).toBe(25);
   });
 });
 

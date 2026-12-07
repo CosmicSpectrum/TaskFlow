@@ -16,6 +16,7 @@ import {
 import type { CoreDeps } from '../deps.ts';
 import { LlmNotConfiguredError, NotFoundError } from '../errors.ts';
 import { isValidEmbedding } from '../llm/embeddings.ts';
+import { invokeWithTimeout } from '../llm/timeout.ts';
 import { embedQueries } from '../retrieval/hybrid.ts';
 import { ComplianceSchema, compliancePrompt } from './prompts/compliance.ts';
 import { LessonSchema, type LessonPromptInput, lessonPrompt } from './prompts/lesson.ts';
@@ -246,13 +247,11 @@ export async function checkCompliance(
   config?: RunnableConfig,
 ): Promise<ComplianceResult> {
   if (input.lessons.length === 0) return { compliant: true, violations: [] };
-  const output = await deps.models
-    .chat('compliance')
-    .withStructuredOutput(ComplianceSchema, { name: 'compliance' })
-    .invoke(
-      compliancePrompt({ lessons: input.lessons, draft: formatDraftForCompliance(input.draft) }),
-      config,
-    );
+  const output = await invokeWithTimeout(
+    deps.models.chat('compliance').withStructuredOutput(ComplianceSchema, { name: 'compliance' }),
+    compliancePrompt({ lessons: input.lessons, draft: formatDraftForCompliance(input.draft) }),
+    config,
+  );
 
   // The judge names lessons by their number in the prompt (#1 = lessons[0]); unknown numbers are ignored.
   const violations: ComplianceResult['violations'] = [];

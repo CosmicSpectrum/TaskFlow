@@ -16,15 +16,16 @@ import { estimateTokens } from '../llm/tokens.ts';
 /** A JSON object reply: returned as a tool call when structured output is requested. */
 export type StructuredReply = Record<string, unknown>;
 
+type ResolvedReply = string | StructuredReply | Error;
+
 /**
  * One scripted reply: text, a structured object (for `withStructuredOutput`), an Error to throw, or a
- * function of the prompt messages (route replies by prompt content in graph tests).
+ * function of the prompt messages (route replies by prompt content in graph tests). A function may
+ * return a promise, e.g. one that never settles to simulate a model that hangs.
  */
 export type ScriptedReply =
-  | string
-  | StructuredReply
-  | Error
-  | ((messages: BaseMessage[], callIndex: number) => string | StructuredReply | Error);
+  | ResolvedReply
+  | ((messages: BaseMessage[], callIndex: number) => ResolvedReply | Promise<ResolvedReply>);
 
 export interface ScriptedChatModelFields extends BaseChatModelParams {
   /** Replies consumed in order, one per call. */
@@ -33,6 +34,11 @@ export interface ScriptedChatModelFields extends BaseChatModelParams {
   repeatLast?: boolean;
   /** Reported as `ls_model_name` (shows up in traces). Default `scripted`. */
   model?: string;
+  /**
+   * Thinking tokens reported per call, the way `@langchain/google-genai` reports Gemini's: inside
+   * `total_tokens` only, not in `output_tokens`. Default 0.
+   */
+  thinkingTokens?: number;
 }
 
 export interface ScriptedChatModelCallOptions extends BaseChatModelCallOptions {
@@ -73,6 +79,7 @@ export class ScriptedChatModel extends BaseChatModel<ScriptedChatModelCallOption
   readonly modelName: string;
   readonly #responses: ScriptedReply[];
   readonly #repeatLast: boolean;
+  readonly #thinkingTokens: number;
   #last: ScriptedReply | undefined;
 
   constructor(fields: ScriptedChatModelFields = {}) {
@@ -80,6 +87,7 @@ export class ScriptedChatModel extends BaseChatModel<ScriptedChatModelCallOption
     this.#responses = [...(fields.responses ?? [])];
     this.#repeatLast = fields.repeatLast ?? false;
     this.modelName = fields.model ?? 'scripted';
+    this.#thinkingTokens = fields.thinkingTokens ?? 0;
   }
 
   _llmType(): string {
@@ -129,7 +137,7 @@ export class ScriptedChatModel extends BaseChatModel<ScriptedChatModelCallOption
       reply = this.#last;
     }
     this.#last = reply;
-    const resolved = typeof reply === 'function' ? reply(messages, callIndex) : reply;
+    const resolved = typeof reply === 'function' ? await reply(messages, callIndex) : reply;
     if (resolved instanceof Error) throw resolved;
 
     const tool = toolName(options.tools?.[0]);
@@ -146,7 +154,7 @@ export class ScriptedChatModel extends BaseChatModel<ScriptedChatModelCallOption
       usage_metadata: {
         input_tokens: inputTokens,
         output_tokens: outputTokens,
-        total_tokens: inputTokens + outputTokens,
+        total_tokens: inputTokens + outputTokens + this.#thinkingTokens,
       },
     });
     await Promise.resolve();

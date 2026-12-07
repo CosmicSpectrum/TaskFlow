@@ -1,15 +1,21 @@
 import type { EmbeddingsInterface } from '@langchain/core/embeddings';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
-import { type Config, EMBEDDING_DIMENSIONS, isLlmConfigured } from '@kb/shared';
-import { ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings } from '@langchain/google-genai';
+import { type Config, EMBEDDING_DIMENSIONS, type ThinkingLevel, isLlmConfigured } from '@kb/shared';
+import {
+  ChatGoogleGenerativeAI,
+  GoogleGenerativeAIEmbeddings,
+  type GoogleGenerativeAIChatInput,
+} from '@langchain/google-genai';
 
 import { LlmNotConfiguredError } from '../errors.ts';
 import { LLM_MAX_RETRIES, onFailedLlmAttempt } from './retry.ts';
 import {
   type LlmTask,
   type TemperatureConfigKey,
+  type ThinkingConfigKey,
   modelForTask,
   temperatureForTask,
+  thinkingLevelForTask,
 } from './tasks.ts';
 
 /**
@@ -30,7 +36,8 @@ export interface ModelProvider {
   /** True when a provider API key is set: AI features are available. */
   readonly configured: boolean;
   /**
-   * Chat model for a task: the task's configured temperature (unset = provider default, C11), retries with exponential backoff + jitter on 429/5xx. Use
+   * Chat model for a task: the task's configured temperature (unset = provider default, C11) and
+   * thinking level (C20), retries with exponential backoff + jitter on 429/5xx. Use
    * `.withStructuredOutput(zodSchema)` for structured output. Pass a `TraceRecorder` step's
    * `config` to `invoke` so token usage lands in the trace.
    * @throws LlmNotConfiguredError when `configured` is false.
@@ -57,6 +64,7 @@ type ModelConfig = Pick<
   | 'MODEL_DRAFT'
   | 'MODEL_JUDGE'
   | TemperatureConfigKey
+  | ThinkingConfigKey
   | 'MODEL_EMBEDDINGS'
   | 'EMBEDDING_DIMENSIONS'
 >;
@@ -69,6 +77,44 @@ const GEMINI_TASK_TYPE: Record<EmbeddingPurpose, GoogleTaskType> = {
   query: 'RETRIEVAL_QUERY' as GoogleTaskType,
   document: 'RETRIEVAL_DOCUMENT' as GoogleTaskType,
 };
+
+type GeminiThinkingConfig = NonNullable<GoogleGenerativeAIChatInput['thinkingConfig']>;
+
+/**
+ * Thinking budgets (tokens) for Gemini models before 3, which take a budget instead of a level.
+ * `minimal` turns thinking off where the model allows it; Pro models can't, 128 is their minimum.
+ */
+const GEMINI_THINKING_BUDGETS: Record<Exclude<ThinkingLevel, 'default'>, number> = {
+  minimal: 0,
+  low: 1024,
+  medium: 8192,
+  high: 24_576,
+};
+const GEMINI_PRO_MIN_THINKING_BUDGET = 128;
+
+/**
+ * Gemini's `thinkingConfig` for a thinking level (C20), or undefined for `default` (nothing is sent,
+ * so the model's default applies). Gemini 3 and later take `thinkingLevel` (MINIMAL / LOW / MEDIUM /
+ * HIGH); older models (2.x) take `thinkingBudget` in tokens. A name that is not `gemini-<n>…` is
+ * treated as current (a level).
+ */
+export function geminiThinkingConfig(
+  model: string,
+  level: ThinkingLevel,
+): GeminiThinkingConfig | undefined {
+  if (level === 'default') return undefined;
+  const major = /^(?:models\/)?gemini-(\d+)/.exec(model)?.[1];
+  if (major !== undefined && Number(major) < 3) {
+    const budget = GEMINI_THINKING_BUDGETS[level];
+    return {
+      thinkingBudget: model.includes('-pro')
+        ? Math.max(budget, GEMINI_PRO_MIN_THINKING_BUDGET)
+        : budget,
+    };
+  }
+  // LangChain's type predates MINIMAL; the API accepts it (Gemini 3 Flash / Flash-Lite).
+  return { thinkingLevel: level.toUpperCase() as GeminiThinkingConfig['thinkingLevel'] };
+}
 
 /** Embedding requests in flight at once per batch (one request per text). */
 export const EMBEDDING_CONCURRENCY = 5;
@@ -111,12 +157,16 @@ export function createModelProvider(config: ModelConfig): ModelProvider {
       if (!configured || apiKey === undefined) throw new LlmNotConfiguredError(task);
       let model = chats.get(task);
       if (!model) {
+        const name = modelForTask(config, task);
         const temperature = temperatureForTask(config, task);
+        const thinkingConfig = geminiThinkingConfig(name, thinkingLevelForTask(config, task));
         model = new ChatGoogleGenerativeAI({
-          model: modelForTask(config, task),
+          model: name,
           apiKey,
           // Unset → omitted, so the provider default applies (C11).
           ...(temperature === undefined ? {} : { temperature }),
+          // `default` → omitted, so the model's default thinking applies (C20).
+          ...(thinkingConfig === undefined ? {} : { thinkingConfig }),
           maxRetries: LLM_MAX_RETRIES,
           onFailedAttempt: onFailedLlmAttempt,
         });

@@ -13,7 +13,14 @@ export const TraceStepSchema = z.object({
   latencyMs: z.number().int().min(0),
   model: z.string().optional(),
   inputTokens: z.number().int().min(0).optional(),
+  /** The visible reply. */
   outputTokens: z.number().int().min(0).optional(),
+  /**
+   * The model's thinking tokens (Gemini's `thoughtsTokenCount`): billed as output, not included in
+   * `outputTokens`. Billed output = `outputTokens + thinkingTokens`. Absent on traces recorded
+   * before it existed.
+   */
+  thinkingTokens: z.number().int().min(0).optional(),
   /** Step output (structured model output or retrieved ids). Shape depends on the step. */
   output: z.unknown(),
 });
