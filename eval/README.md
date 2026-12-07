@@ -70,6 +70,12 @@ the sentence it relied on. Prompt: [`src/prompts/judge.ts`](src/prompts/judge.ts
 | `forbidden_claim`   | a `must_not_include` claim is asserted (meaning, not words) |
 | `faithfulness`      | a claim is not supported by the cited quotes (not declines) |
 
+The judge sees each citation's quote and the passage around it (`answer.quoteContext`), as the
+system's verify judge does (C21). A claim the quote's passage states but the quote itself doesn't is a
+**loose citation**: true and grounded, but pointed at the wrong line. It is listed as a note and
+counted in citation precision; it does not fail the question. A claim no citation's passage supports
+fails `faithfulness`.
+
 If the judge's evidence is not found in the answer, the report says "check by hand". It does not
 change the result. A judge reply that skips a fact or claim is an error, never a pass.
 
@@ -86,7 +92,7 @@ Each turn is `PASS`, `FAIL` (with the failed checks) or `ERROR`.
 
 The table has one row per turn: expected and actual outcome, cited articles (`BAD` when a citation
 check failed), facts present out of expected (and how many forbidden claims were asserted),
-faithfulness, latency of the answer (judging not included) and the result. Below it: one line per
+faithfulness (`loose (n)` for loose citations), latency of the answer (judging not included) and the result. Below it: one line per
 failed check, the proposals accepted for q14/q15, and the summary. Tokens and cost are shown for the
 system and for the judge apart, per task.
 
@@ -97,6 +103,7 @@ system and for the judge apart, per task.
 | Decline precision     | of the declines made, how many were expected                                                        |
 | Decline recall        | of the expected declines, how many were made                                                        |
 | Citation accuracy     | turns that should cite: required citations, verbatim quotes, current versions                       |
+| Citation precision    | judged answers with no loose citation (a fact in the quote's passage, not in the quote)             |
 | Average latency       | per answer                                                                                          |
 | Tokens, cost          | every chat call, per task, system and judge apart; thinking tokens shown apart and priced as output |
 | System errors         | answers the system failed to produce (already counted as failures)                                  |

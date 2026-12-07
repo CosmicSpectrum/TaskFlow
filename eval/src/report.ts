@@ -74,7 +74,9 @@ function factsCell(turn: TurnResult): string {
 function faithfulCell(turn: TurnResult): string {
   const unsupported = turn.judgement?.unsupportedClaims;
   if (!unsupported) return '-';
-  return unsupported.length === 0 ? 'yes' : `no (${unsupported.length})`;
+  if (unsupported.length > 0) return `no (${unsupported.length})`;
+  const loose = turn.judgement?.looseCitations?.length ?? 0;
+  return loose === 0 ? 'yes' : `loose (${loose})`;
 }
 
 function resultCell(turn: TurnResult): string {
@@ -120,6 +122,9 @@ function details(report: EvalReport): string[] {
     const name = report.repeat > 1 ? `${turn.label} (run ${turn.run})` : turn.label;
     if (turn.error !== null) lines.push(`${name}  ERROR (not judged) ${turn.error}`);
     for (const f of turn.failures) lines.push(`${name}  ${f.check}: ${f.detail}`);
+    for (const claim of turn.judgement?.looseCitations ?? []) {
+      lines.push(`${name}  loose citation (not a failure): ${claim}`);
+    }
     for (const evidence of turn.judgement?.unverifiedEvidence ?? []) {
       const problem = evidence
         ? `judge evidence is not in the answer: "${evidence}"`
@@ -183,6 +188,7 @@ function summaryLines({ summary, usage, cost }: EvalReport): string[] {
     row('Decline precision', percent(summary.declinePrecision)),
     row('Decline recall', percent(summary.declineRecall)),
     row('Citation accuracy', percent(summary.citationAccuracy)),
+    row('Citation precision', percent(summary.citationPrecision)),
     row(
       'Average latency',
       summary.averageLatencyMs === null ? 'n/a' : seconds(summary.averageLatencyMs),

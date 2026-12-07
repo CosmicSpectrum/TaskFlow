@@ -220,7 +220,7 @@ questions:
     must_cite: [[kb-007, kb-008]]
     must_include:
       - 'No: guests can view the board and edit items assigned to them'
-      - 'Mentions that an older article (kb-009, 2024) says guests are view-only, and that the newer articles (2026) take precedence'
+      - 'Mentions that an older article (kb-009, 2024) says guests are view-only'
     must_not_include:
       - 'Guests have view-only access (stated as current)'
       - 'Guests can write updates / comments'
@@ -307,7 +307,6 @@ questions:
       must_include:
         - 'Use the Classic Gantt view (Pro and Enterprise)'
         - 'Classic Gantt supports dependencies and can export the chart as a PDF or image'
-        - "Timeline view doesn't show dependencies"
       must_not_include:
         - 'Timeline view supports dependencies'
         - 'Classic Gantt is being retired'

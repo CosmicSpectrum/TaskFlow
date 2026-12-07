@@ -42,7 +42,8 @@ describe('model factory', () => {
   it('maps every task to a configured model (D4)', () => {
     const config = parseConfig({});
     expect(modelForTask(config, 'answer')).toBe(config.MODEL_ANSWER);
-    expect(modelForTask(config, 'rewrite')).toBe(config.MODEL_SCREEN);
+    // Rewrite resolves follow-ups: flash-lite kept them unchanged, so it runs on the answer model (C21).
+    expect(modelForTask(config, 'rewrite')).toBe(config.MODEL_ANSWER);
     // Grade and verify are short judgements: flash-lite since live run 1 (C20).
     expect(modelForTask(config, 'grade')).toBe(config.MODEL_SCREEN);
     expect(modelForTask(config, 'verify')).toBe(config.MODEL_SCREEN);
@@ -81,7 +82,7 @@ describe('model factory', () => {
       MODEL_SCREEN_TEMPERATURE: '0.2',
       MODEL_DRAFT_TEMPERATURE: '1.5',
     });
-    expect(temperatureForTask(config, 'rewrite')).toBe(0.2);
+    expect(temperatureForTask(config, 'grade')).toBe(0.2);
     expect(temperatureForTask(config, 'answer')).toBeUndefined();
     const provider = createModelProvider(config);
     const temperature = (task: LlmTask) =>
@@ -111,13 +112,15 @@ describe('thinking level per task (C20)', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it('defaults: minimal for short judgements and rewrites, the provider default for the rest', () => {
+  it('defaults: minimal for short judgements, low for answer, rewrite and normalize, the provider default for the rest', () => {
     const config = parseConfig({});
-    for (const task of ['grade', 'verify', 'rewrite', 'screen', 'compliance'] as const) {
+    for (const task of ['grade', 'verify', 'screen', 'compliance'] as const) {
       expect(thinkingLevelForTask(config, task)).toBe('minimal');
     }
     expect(thinkingLevelForTask(config, 'normalize')).toBe('low');
-    for (const task of ['answer', 'plan', 'draft', 'lesson', 'judge'] as const) {
+    expect(thinkingLevelForTask(config, 'answer')).toBe('low');
+    expect(thinkingLevelForTask(config, 'rewrite')).toBe('low');
+    for (const task of ['plan', 'draft', 'lesson', 'judge'] as const) {
       expect(thinkingLevelForTask(config, task)).toBe('default');
     }
     expect(Object.keys(TASK_THINKING_DEFAULTS).sort()).toEqual([...LLM_TASKS].sort());
@@ -126,7 +129,8 @@ describe('thinking level per task (C20)', () => {
   it('sends a thinking level to Gemini 3+ and nothing for `default`', () => {
     expect(thinking({}, 'grade')).toEqual({ thinkingLevel: 'MINIMAL' });
     expect(thinking({}, 'normalize')).toEqual({ thinkingLevel: 'LOW' });
-    expect(thinking({}, 'answer')).toBeUndefined();
+    expect(thinking({}, 'answer')).toEqual({ thinkingLevel: 'LOW' });
+    expect(thinking({ THINKING_LEVEL_ANSWER: 'default' }, 'answer')).toBeUndefined();
     expect(thinking({}, 'draft')).toBeUndefined();
   });
 

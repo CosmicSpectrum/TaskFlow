@@ -33,6 +33,7 @@ const verdict = (overrides: Partial<JudgeOutput> = {}): JudgeOutput => ({
   facts: [{ id: 1, verdict: 'present', evidence: SENTENCE }],
   forbiddenClaims: [{ id: 1, asserted: false, evidence: '' }],
   unsupportedClaims: [],
+  looseCitations: [],
   ...overrides,
 });
 
@@ -64,11 +65,24 @@ describe('judge', () => {
           title: 'Automation actions and monthly limits',
           date: '2026-01-05',
           quote: 'Standard: 250 actions per month',
+          passage: 'Standard: 250 actions per month',
         },
       ],
       expectedFacts: [{ id: 1, text: 'Standard: 250 actions per month' }],
       forbiddenClaims: [{ id: 1, text: 'Standard: 1,000 actions per month' }],
     });
+  });
+
+  it('shows the judge the passage around each quote, like the verify judge (C21)', async () => {
+    const { judge, model } = judgeWith(verdict());
+    const req = request();
+    const versionId = req.answer.citations[0]?.versionId ?? '';
+    const body = '## Limits\n\n**Standard**\n\nStandard: 250 actions per month';
+    await judge({ ...req, versionTexts: new Map([[versionId, body]]) });
+
+    const [, user] = model.calls[0] ?? [];
+    const message = JSON.parse(user?.text ?? '') as { citations: { passage: string }[] };
+    expect(message.citations[0]?.passage).toBe('**Standard**\n\nStandard: 250 actions per month');
   });
 
   it('passes when facts are present, nothing forbidden is asserted and all is supported', async () => {
@@ -112,6 +126,12 @@ describe('judge', () => {
   it('fails an unsupported claim', async () => {
     const judgement = await run(verdict({ unsupportedClaims: ['Pro costs $5'] }));
     expect(judgeFailures(judgement).map((f) => f.check)).toEqual(['faithfulness']);
+  });
+
+  it('reports a loose citation without failing (C21)', async () => {
+    const judgement = await run(verdict({ looseCitations: ['Pro costs $19'] }));
+    expect(judgement.looseCitations).toEqual(['Pro costs $19']);
+    expect(judgeFailures(judgement)).toEqual([]);
   });
 
   it('does not measure faithfulness of a decline', async () => {

@@ -69,6 +69,8 @@ export interface Summary {
   declineRecall: Rate;
   /** Answers that should cite: required citations present, quotes verbatim, versions current. */
   citationAccuracy: Rate;
+  /** Judged answers with no loose citation (a claim its quote's passage states but the quote doesn't, C21). */
+  citationPrecision: Rate;
   averageLatencyMs: number | null;
   stability: QuestionStability[];
 }
@@ -109,6 +111,7 @@ export function summarize(turns: TurnResult[]): Summary {
   const citedWell = shouldCite.filter(
     (t) => t.answer !== null && !t.failures.some((f) => CITATION_CHECKS.has(f.check)),
   );
+  const judgedAnswers = done.filter((t) => (t.judgement?.looseCitations ?? null) !== null);
 
   const stability = [...new Set(turns.map((t) => t.caseId))].map((caseId) => {
     const statuses = runs.filter((r) => r[0]?.caseId === caseId).map(questionStatus);
@@ -132,6 +135,10 @@ export function summarize(turns: TurnResult[]): Summary {
     declinePrecision: rate(correctDeclines, declined.length),
     declineRecall: rate(correctDeclines, shouldDecline.length),
     citationAccuracy: rate(citedWell.length, shouldCite.length),
+    citationPrecision: rate(
+      judgedAnswers.filter((t) => (t.judgement?.looseCitations ?? []).length === 0).length,
+      judgedAnswers.length,
+    ),
     averageLatencyMs:
       answered.length === 0
         ? null

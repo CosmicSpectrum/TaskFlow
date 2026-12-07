@@ -24,7 +24,13 @@ const postChange: EvalCase = {
 };
 
 const passingJudge: Judge = () =>
-  Promise.resolve({ facts: [], forbidden: [], unsupportedClaims: [], unverifiedEvidence: [] });
+  Promise.resolve({
+    facts: [],
+    forbidden: [],
+    unsupportedClaims: [],
+    looseCitations: [],
+    unverifiedEvidence: [],
+  });
 
 /** Records what the runner does to each sandbox. */
 function recordingSystem(failing: { ask?: string; apply?: boolean; read?: boolean } = {}) {
@@ -110,6 +116,7 @@ describe('runEval', () => {
           facts: [{ fact: 'x', verdict: 'missing', evidence: '' }],
           forbidden: [],
           unsupportedClaims: [],
+          looseCitations: [],
           unverifiedEvidence: [],
         }),
     });

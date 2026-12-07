@@ -33,10 +33,10 @@ export type LlmTask = (typeof LLM_TASKS)[number];
 /** Config keys holding a chat model name. */
 export type ModelConfigKey = 'MODEL_ANSWER' | 'MODEL_SCREEN' | 'MODEL_DRAFT' | 'MODEL_JUDGE';
 
-/** Which env model variable each task uses (D4, D7, D10; grade and verify on flash-lite since C20). */
+/** Which env model variable each task uses (D4, D7, D10; grade and verify on flash-lite since C20; rewrite on the answer model since C21). */
 export const TASK_MODEL_KEY = {
   answer: 'MODEL_ANSWER',
-  rewrite: 'MODEL_SCREEN',
+  rewrite: 'MODEL_ANSWER',
   grade: 'MODEL_SCREEN',
   verify: 'MODEL_SCREEN',
   normalize: 'MODEL_DRAFT',
@@ -75,11 +75,13 @@ export type ThinkingConfigKey = `THINKING_LEVEL_${Uppercase<LlmTask>}`;
  * model: grade and screen share a model but not a need. Short judgements and rewrites think as
  * little as possible (they sat on the answer's latency path: 4–63 s for tiny inputs); the steps
  * whose quality matters most keep the provider default. `normalize` runs on the draft model, where
- * `minimal` may not be supported, so it gets `low`.
+ * `minimal` may not be supported, so it gets `low`. `answer` gets `low` too: at the default, answers
+ * over conflicting sources thought for up to 67 s (8.3k thinking tokens); at `low` the same answers
+ * took 6–10 s (live run 2).
  */
 export const TASK_THINKING_DEFAULTS = {
-  answer: 'default',
-  rewrite: 'minimal',
+  answer: 'low',
+  rewrite: 'low',
   grade: 'minimal',
   verify: 'minimal',
   normalize: 'low',

@@ -20,7 +20,7 @@ import { saveQuestion } from './store.ts';
 
 export { MAX_DRAFTS, MAX_SEARCHES, RETRIEVE_K, type AnswerResult } from './graph.ts';
 export { buildHistoryWindow, type HistoryTurn, type HistoryWindowOptions } from './history.ts';
-export { normalizeForQuoteCheck, quoteAppearsIn } from './quotes.ts';
+export { normalizeForQuoteCheck, quoteAppearsIn, quoteContext } from './quotes.ts';
 export { getConversation, listGaps } from './store.ts';
 
 /**

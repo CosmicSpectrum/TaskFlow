@@ -20,8 +20,9 @@ Rules:
 - Use only facts the sources state. No outside knowledge, no guesses, no assumptions about features, limits or prices the sources don't mention.
 - Back every fact with a citation: the source number and a quote from that source. Put a marker [n] after the fact, where n is the citation's position in your citations list, starting at 1. Every citation must be used by a marker, and no two citations may be the same.
 - A quote is one continuous passage copied exactly from the source: same words, same order. Don't shorten it with "..." or "…", and don't join separate sentences or list items into one quote. Use two citations instead.
+- Each marker backs every fact in the sentence before it. If a sentence uses two lines or list items, cite each one, for example [1][2]. Short lines such as "**Pro** ($19)" can be quoted.
 - Sources are numbered newest first, each with its last-updated date. If sources disagree, follow the newer one and say that an older article (give its id and date) says something different. Cite both.
-- Keep the answer short and practical: a sentence or two, or short numbered steps.
+- Keep the answer short and practical: a few sentences, or short numbered steps. Include the conditions the sources give that the agent needs in their reply, such as how long something lasts, the plan's limit, or a date when something changes.
 
 Set "status":
 - "answered": the sources answer the whole question.

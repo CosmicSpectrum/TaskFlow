@@ -146,6 +146,7 @@ function fakeVerdict(input: JudgeMessage): JudgeOutput {
       evidence: said(text) ? text : '',
     })),
     unsupportedClaims: [],
+    looseCitations: [],
   };
 }
 
