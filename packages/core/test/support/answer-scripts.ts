@@ -1,6 +1,6 @@
 /**
- * Scripted replies for the answer graph's fake models. Grading refers to sources by number and the
- * answer cites version ids, so these replies read them from the prompt the graph actually built.
+ * Scripted replies for the answer graph's fake models. Grading and the answer refer to sources by
+ * number, so these replies read the numbers from the prompt the graph actually built.
  */
 import type { BaseMessage } from '@langchain/core/messages';
 
@@ -28,9 +28,10 @@ export function gradedArticleIds(messages: readonly BaseMessage[]): string[] {
 
 /** Article ids of the answer prompt's sources, in the order the model sees them. */
 export function answerSourceOrder(prompt: string): { articleId: string; updated: string }[] {
-  return [...prompt.matchAll(/<source article="([^"]+)" version="[^"]+" updated="([^"]+)">/g)].map(
-    (m) => ({ articleId: m[1] ?? '', updated: m[2] ?? '' }),
-  );
+  return [...prompt.matchAll(/<source n="\d+" article="([^"]+)" updated="([^"]+)">/g)].map((m) => ({
+    articleId: m[1] ?? '',
+    updated: m[2] ?? '',
+  }));
 }
 
 /** Grade reply: the given articles are relevant, every other source is not. */
@@ -55,13 +56,12 @@ export function gradeAs(questionType: 'off_topic' | 'injection'): ScriptedReply 
 export interface DraftSpec {
   status?: 'answered' | 'partial' | 'declined';
   answer?: string;
-  /** [articleId, quote]: the version id is read from the answer prompt. */
+  /** [articleId, quote]: the source number is read from the answer prompt. */
   cites?: [articleId: string, quote: string][];
   missingPart?: string | null;
-  declineReason?: 'not_covered' | 'off_topic' | 'injection' | null;
 }
 
-/** Answer reply citing the version of each article that the prompt gave the model. */
+/** Answer reply citing each article by the source number the prompt gave it. */
 export function draft(spec: DraftSpec): ScriptedReply {
   return (messages) => {
     const prompt = promptText(messages);
@@ -69,13 +69,10 @@ export function draft(spec: DraftSpec): ScriptedReply {
       status: spec.status ?? 'answered',
       answer: spec.answer ?? 'See the cited article [1].',
       citations: (spec.cites ?? []).map(([articleId, quote]) => {
-        const version = new RegExp(`<source article="${articleId}" version="([^"]+)"`).exec(
-          prompt,
-        )?.[1];
-        return { articleId, versionId: version ?? 'not-in-prompt', quote };
+        const n = new RegExp(`<source n="(\\d+)" article="${articleId}"`).exec(prompt)?.[1];
+        return { source: Number(n ?? 99), quote };
       }),
       missingPart: spec.missingPart ?? null,
-      declineReason: spec.declineReason ?? null,
     };
   };
 }
