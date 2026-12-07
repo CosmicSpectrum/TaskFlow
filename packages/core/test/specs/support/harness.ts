@@ -5,11 +5,12 @@
  * - `describeSpec(feature, callback)` wraps vitest-cucumber's `describeFeature`:
  *   - `@llm` scenarios are excluded (covered by `pnpm eval`).
  *   - Scenarios the callback does not implement are tagged `@pending` and excluded too, and listed as
- *     `todo` tests, so builders implement scenarios incrementally without the suite failing.
+ *     `todo` tests, so scenarios can be implemented one at a time without the suite failing.
  *     vitest-cucumber still fails on a misspelled scenario title or a missing step inside an
  *     implemented scenario.
- *   - `Scenario.skip(...)` keeps a fully written scenario visible as skipped (e.g. waiting for
- *     another builder's service).
+ *   - Strict mode (`STRICT_SPECS=1`, used in CI): a scenario without steps is a failing test instead
+ *     of a `todo`, so every `@deterministic` scenario must be implemented.
+ *   - `Scenario.skip(...)` keeps a fully written scenario visible as skipped.
  */
 import { fileURLToPath } from 'node:url';
 
@@ -23,6 +24,9 @@ type FeatureCallback = Parameters<typeof describeFeature>[1];
 export const EXCLUDED_TAGS = ['llm'] as const;
 /** Added at runtime to scenarios that have no step implementation yet. */
 export const PENDING_TAG = 'pending';
+
+/** `STRICT_SPECS=1`: a scenario without steps fails instead of being reported as `todo`. */
+export const STRICT_SPECS = process.env.STRICT_SPECS === '1';
 
 const SPECS_DIR = fileURLToPath(new URL('../../../../../specs/', import.meta.url));
 
@@ -62,7 +66,18 @@ export function describeSpec(feature: Feature, callback: FeatureCallback): void 
   }
   if (pending.length > 0) {
     describe(`${feature.name}: not implemented yet`, () => {
-      for (const name of pending) it.todo(name);
+      for (const name of pending) {
+        if (STRICT_SPECS) {
+          it(name, () => {
+            throw new Error(
+              `STRICT_SPECS: scenario "${name}" has no step definitions. Implement it in ` +
+                `packages/core/test/specs/ (see specs/README.md, "Running the specs").`,
+            );
+          });
+        } else {
+          it.todo(name);
+        }
+      }
     });
   }
 }

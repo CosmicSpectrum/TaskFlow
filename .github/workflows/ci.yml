@@ -34,7 +34,10 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=4096
       - run: pnpm format:check
+      # Strict specs: a @deterministic scenario without step definitions fails (specs/README.md).
       - run: pnpm test
+        env:
+          STRICT_SPECS: '1'
       - run: pnpm build
 
   audit:

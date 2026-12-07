@@ -2,11 +2,11 @@
 
 Gherkin specs for Knowledge Brain. They serve three purposes:
 
-1. **Acceptance criteria** for the builders (see `docs/build-plan.md`).
+1. **Acceptance criteria**: what the system must do, in the domain's words.
 2. **Executable tests** for the deterministic scenarios, run inside Vitest by `vitest-cucumber`.
 3. **The demo script**: the `@demo` scenarios, in the order below.
 
-They follow `docs/decisions.md` (including the spec-review clarifications C1–C10) and `docs/data-model.md`, and use real article IDs and facts from `data/`.
+They follow `docs/decisions.md` (decisions and clarifications) and `docs/data-model.md`, and use real article IDs and facts from `data/`.
 
 ## Tags
 
@@ -14,7 +14,7 @@ Every scenario has exactly one of these:
 
 | Tag | Meaning | How it is checked |
 |---|---|---|
-| `@deterministic` | Needs no real LLM. Model outputs, if any, are scripted with LangChain fake models; the rest is DB and code. | Executable in `pnpm test` (Testcontainers Postgres, Fastify `inject()`). Runs in CI. |
+| `@deterministic` | Needs no real LLM. Model outputs, if any, are scripted with LangChain fake models; the rest is DB and code. | Executable in `pnpm test` (Testcontainers Postgres, scripted models, in-memory queue). Runs in CI in strict mode: every one must have step definitions. |
 | `@llm` | The outcome depends on model behaviour. | Covered by `pnpm eval` (fresh eval database) and the demo. Excluded from the Vitest run through `vitest-cucumber` tag filtering. |
 
 `@demo` is added on top of one of the two. Together these scenarios tell the ~4-minute story:
@@ -38,9 +38,10 @@ Every scenario has exactly one of these:
 
 The scenarios run inside Vitest through `@amiceli/vitest-cucumber`; `pnpm test` runs them with everything else.
 
-- **One step file per feature:** `packages/core/test/specs/<feature>.spec.ts` loads `specs/<feature>.feature` with `loadSpec('<feature>')` and registers steps with `describeSpec(feature, ({ Background, Scenario, ScenarioOutline, BeforeEachScenario }) => …)` from `test/specs/support/harness.ts`. A file already exists for every feature; add your scenarios to it.
+- **One step file per feature:** `packages/core/test/specs/<feature>.spec.ts` loads `specs/<feature>.feature` with `loadSpec('<feature>')` and registers steps with `describeSpec(feature, ({ Background, Scenario, ScenarioOutline, BeforeEachScenario }) => …)` from `test/specs/support/harness.ts`.
 - **`@llm` scenarios are excluded** (covered by `pnpm eval`).
-- **Incremental:** a scenario without step definitions is tagged `@pending` at runtime, excluded, and reported as a `todo` test, so the suite stays green while scenarios are implemented one by one. Once you implement a scenario, vitest-cucumber checks its title and every step strictly (a typo or a missing step fails the run). Use `Scenario.skip(…)` for a fully written scenario that waits for another builder's service.
-- **Infrastructure:** a real Postgres per file (`startTestDatabase()` from `@kb/db/testing`, `resetDatabase(url)` + `seedArticles(db)` in `BeforeEachScenario` for isolation), `createTestDeps({ db })` from `@kb/core/testing` (scripted fake models, in-memory queue, clock fixed at 2026-12-07), and `publishVersionFixture` to arrange "kb-024 is at version 2" without the kb services. No real LLM call is ever made.
+- **Scenarios without steps:** locally, a scenario without step definitions is tagged `@pending` at runtime, excluded, and reported as a `todo` test, so a new scenario can be written before its steps. Once a scenario is implemented, vitest-cucumber checks its title and every step strictly (a typo or a missing step fails the run). `Scenario.skip(…)` keeps a fully written scenario visible as skipped.
+- **Strict mode (CI):** with `STRICT_SPECS=1`, a scenario without step definitions is a failing test instead of a `todo`, so every `@deterministic` scenario must be implemented. CI runs `pnpm test` this way; run `STRICT_SPECS=1 pnpm test` locally to check before pushing.
+- **Infrastructure:** a real Postgres per file (`startTestDatabase()` from `@kb/db/testing`, `resetDatabase(url)` + `seedArticles(db)` in `BeforeEachScenario` for isolation), `createTestDeps({ db })` from `@kb/core/testing` (scripted fake models, in-memory queue, clock fixed at 2026-12-07), and `publishVersionFixture` to arrange "kb-024 is at version 2" without the KB services. Change-graph scenarios script each model step with `scriptChangeModels` (`test/support/change-fixtures.ts`). Scenarios about how a change's processing ends run it through the worker's job handlers (`apps/worker/src/jobs.ts`) on the in-memory queue, retries included. No real LLM call is ever made.
 - **Step text is matched exactly**, quotes included; copy it from the feature file. Scenario outlines get their example values as the second callback argument.
 - HTTP-level checks (status codes, error envelopes) belong in `apps/api` `inject()` tests; the specs here exercise the core services directly.
