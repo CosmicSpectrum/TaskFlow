@@ -70,17 +70,26 @@ const GEMINI_TASK_TYPE: Record<EmbeddingPurpose, GoogleTaskType> = {
   document: 'RETRIEVAL_DOCUMENT' as GoogleTaskType,
 };
 
+/** Embedding requests in flight at once per batch (one request per text). */
+export const EMBEDDING_CONCURRENCY = 5;
+
 /**
  * `GoogleGenerativeAIEmbeddings` whose `embedDocuments` throws when the provider fails. The parent
  * sends its batch requests through `Promise.allSettled` and returns empty vectors for a failed batch,
  * so the retry classifier never sees the error and callers cannot tell a failure from a result.
  * Here each text is embedded with the request `embedQuery` uses (same task type and dimensions), and
  * `Promise.all` rejects with the provider's error: the call-level retry applies and the caller gets
- * the cause. Trade-off: one request per text instead of one per 100 texts.
+ * the cause. Trade-off: one request per text instead of one per 100 texts, so requests are sent in
+ * small groups (`EMBEDDING_CONCURRENCY` at a time) to stay clear of rate limits.
  */
 export class ThrowingGoogleEmbeddings extends GoogleGenerativeAIEmbeddings {
-  protected override _embedDocumentsContent(documents: string[]): Promise<number[][]> {
-    return Promise.all(documents.map((text) => this._embedQueryContent(text)));
+  protected override async _embedDocumentsContent(documents: string[]): Promise<number[][]> {
+    const vectors: number[][] = [];
+    for (let i = 0; i < documents.length; i += EMBEDDING_CONCURRENCY) {
+      const group = documents.slice(i, i + EMBEDDING_CONCURRENCY);
+      vectors.push(...(await Promise.all(group.map((text) => this._embedQueryContent(text)))));
+    }
+    return vectors;
   }
 }
 

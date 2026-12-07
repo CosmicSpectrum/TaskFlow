@@ -49,25 +49,29 @@ Lands as **one baseline PR**, reviewed by Claude (code review + fixes); the user
 |---|---|---|---|
 | **B1 KB services** | `core/kb/` | Manual edit with optimistic lock, archive, rollback, accept/edit-accept/reject in one transaction (embed before txn), supersede marking, `409 outdated` | Integration (Testcontainers): conflicts, rollback, archived never retrieved. Gherkin: versioning scenarios |
 | **B2 Answer graph** | `core/answer/` | History window → rewrite → retrieve → grade → ≤1 retry → generate → verify (quote check + judge) → answer/decline/gap, persist `questions` with trace | Graph paths with fake models; quote normalization unit tests |
-| **B3 Intake & jobs** | `apps/changelog-mock/`, `apps/worker/`, `core/queue/` impl | Mock feed in `published_at` order with drip release, pg-boss poller, change row + job in one txn, manual intake service, worker wiring (concurrency 2), embedding backfill job | Idempotency: same change twice → one job. Gherkin: "processed once" |
+| **B3 Intake & jobs** | `apps/changelog-mock/`, `apps/worker/`, `core/queue/` impl | Mock feed in `published_at` order with drip release, pg-boss poller, change row + job in one txn, manual intake service, worker wiring (concurrency 2), embedding backfill job | Idempotency: same change twice → one job. Gherkin: "processed once". **Explicit pg-boss retry policy per job** (retry limit, delay, backoff, behaviour after the final failure), documented in the worker |
 | **B4 Change graph & learning** | `core/changes/`, `core/lessons/` | Full change graph incl. correction detection + combined facts, date-aware drafting, find/replace edits + validation, compliance check, lesson extraction job (prompt with good/bad examples) | Graph paths with fake models; edit applier unit tests |
 | **B5 API** | `apps/api/` | Fastify routes per `shared` contracts, OpenAPI docs, helmet, CORS, rate limits, error → status mapping, "LLM not configured" mode, `/health`, request-id logging | `inject()` route tests |
 
 Parallel-safe because each owns separate folders and builds against Wave 0's interfaces.
 Cross-builder calls go through those interfaces (e.g. B4 enqueues via `core/queue`, B5 calls `core/kb` and `core/answer`).
 
-### Wave 1 (parallel, you) — Grok designer brief
+### Wave 1 (revised 2026-12-07): B6 and B7 join Wave 1
+
+The Grok design package arrived early and the contracts are approved, so B6 (web) and B7 (eval) run in Wave 1 alongside B1–B5. B6 builds its data layer against `@kb/shared` and runs on Grok's mock data until B5 lands. B7 builds the harness with fake models; the 15 questions are drafted by Claude and approved by the user before B7 starts. Review split: the user reviews B1, B2 and B4 closely; for B3, B5, B6 and B7 Claude does the deep review and hands the user a summary plus 2–3 files worth reading. Wave 1 starts once the Wave 0 PR is merged.
+
+### Wave 1 (parallel, you) — Grok designer brief (done)
 
 I write the brief (screens, flows, data per screen, states, antd constraint); you run it with Grok. Its output feeds B6.
 
-### Wave 2 — Parallel builders
+### (Former Wave 2, now part of Wave 1) — B6 and B7
 
 | Builder | Owns | Builds |
 |---|---|---|
 | **B6 Web** | `apps/web/` | Screens from the Grok designs: library, article view (quote highlight) + editor, version history + rollback, review queue with per-edit reasons + outdated/superseded states + "Why?" panel, changes feed + manual input, chat with citations and follow-ups. TanStack Query hooks over `shared` contracts, `rehype-sanitize` |
 | **B7 Eval** | `eval/` | Fresh-eval-DB runner, 15 questions (I draft from the data, you approve), code checks + LLM judge, printed table + summary (wrong-answer rate, cost) |
 
-### Wave 3 — Integration and delivery (in this session)
+### Wave 2 (formerly Wave 3) — Integration and delivery (in this session)
 
 `docker compose up` end to end, run the eval, fix what breaks, README (from decisions.md + open points), demo video script from the Gherkin specs, then polish.
 
