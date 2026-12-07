@@ -1,8 +1,9 @@
 import { type DbExecutor, articleChunks, articleVersions, articles } from '@kb/db';
 import { and, asc, count, eq, gt, isNull, notExists, sql } from '@kb/db/orm';
-import { EMBEDDING_DIMENSIONS, type VersionStatus } from '@kb/shared';
+import type { VersionStatus } from '@kb/shared';
 
 import type { CoreDeps } from '../deps.ts';
+import { validEmbeddingsOrNull } from '../llm/embeddings.ts';
 import { type ChunkerOptions, chunkEmbeddingText, splitArticleBody } from './chunker.ts';
 
 export {
@@ -58,14 +59,6 @@ export async function prepareChunks(
   }));
 }
 
-function isValidEmbedding(vector: unknown): vector is number[] {
-  return (
-    Array.isArray(vector) &&
-    vector.length === EMBEDDING_DIMENSIONS &&
-    vector.every((x) => typeof x === 'number' && Number.isFinite(x))
-  );
-}
-
 /**
  * Embeds chunk texts (document task type). Call it OUTSIDE any transaction. Never throws and never
  * blocks a write (C1): without an API key, or when the provider fails, every embedding is `null`;
@@ -91,18 +84,10 @@ async function embedTexts(
   if (!deps.models.configured) return texts.map(() => null);
   try {
     const vectors = await deps.models.embeddings('document').embedDocuments([...texts]);
-    const result = texts.map((_, i) => {
-      const vector = vectors[i];
-      return isValidEmbedding(vector) ? vector : null;
-    });
-    const failed = result.filter((v) => v === null).length;
-    if (failed > 0) {
-      deps.logger.warn({ failed, total: texts.length }, 'some embeddings were missing or invalid');
-    }
-    return result;
+    return validEmbeddingsOrNull(deps.logger, 'document', texts.length, vectors);
   } catch (error) {
     deps.logger.warn(
-      { err: error instanceof Error ? error.message : String(error), total: texts.length },
+      { err: error, total: texts.length },
       'embedding failed; chunks are stored without embeddings and backfilled later',
     );
     return texts.map(() => null);

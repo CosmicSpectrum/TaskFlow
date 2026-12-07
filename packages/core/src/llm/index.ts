@@ -1,3 +1,4 @@
+export { isValidEmbedding, validEmbeddingsOrNull } from './embeddings.ts';
 export {
   createModelProvider,
   isLlmConfigured,

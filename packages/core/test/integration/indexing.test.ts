@@ -3,6 +3,7 @@ import { count, eq, isNull, sql } from '@kb/db/orm';
 import { type TestDatabase, startTestDatabase } from '@kb/db/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { noopLogger } from '../../src/deps.ts';
 import { backfill, embedChunks, prepareChunks, replaceChunks } from '../../src/indexing/index.ts';
 import { toPgBossDb } from '../../src/queue/index.ts';
 import {
@@ -114,11 +115,14 @@ describe('embedChunks / replaceChunks', () => {
         return Promise.resolve(documents.map(() => [] as number[]));
       }
     }
+    const warnings: unknown[] = [];
     const empty = createTestDeps({
       db: testDb.db,
       models: createFakeModelProvider({ embeddings: new EmptyEmbeddings() }),
+      logger: { ...noopLogger, warn: (obj: unknown) => void warnings.push(obj) },
     });
     expect((await embedChunks(empty, chunks))[0]?.embedding).toBeNull();
+    expect(warnings).toEqual([{ purpose: 'document', invalid: 1, total: 1 }]);
 
     const ok = createTestDeps({ db: testDb.db });
     expect((await embedChunks(ok, chunks))[0]?.embedding).toHaveLength(768);

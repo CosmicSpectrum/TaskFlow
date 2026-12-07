@@ -40,15 +40,15 @@ backfill after deleting the chunks).
 
 ## Fallbacks
 
-| Situation                                | What happens                                                       |
-| ---------------------------------------- | ------------------------------------------------------------------ |
-| Body under the cap (all current data)    | One chunk.                                                         |
-| No headings, one giant paragraph         | Recursive splitter: lines → words, with overlap.                   |
-| Code block or table larger than the cap  | Kept whole as its own chunk (atomic beats the cap).                |
-| Unclosed code fence                      | Everything after it is one code block (never split inside).        |
-| Empty body                               | No chunks.                                                         |
-| No API key / embedding failure (C1)      | Chunks stored with `embedding = NULL`: keyword-searchable at once. |
-| Wrong-sized or empty vector from the API | Treated as a failure: `NULL`, backfilled later.                    |
+| Situation                                | What happens                                                        |
+| ---------------------------------------- | ------------------------------------------------------------------- |
+| Body under the cap (all current data)    | One chunk.                                                          |
+| No headings, one giant paragraph         | Recursive splitter: lines → words, with overlap.                    |
+| Code block or table larger than the cap  | Kept whole as its own chunk (atomic beats the cap).                 |
+| Unclosed code fence                      | Everything after it is one code block (never split inside).         |
+| Empty body                               | No chunks.                                                          |
+| No API key / embedding failure (C1)      | Chunks stored with `embedding = NULL`: keyword-searchable at once.  |
+| Wrong-sized or empty vector from the API | Treated as a failure: `NULL`, backfilled later; logged with counts. |
 
 ## Functions
 

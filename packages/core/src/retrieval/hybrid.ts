@@ -1,8 +1,7 @@
 import { type DbExecutor, articleChunks, articleVersions, articles } from '@kb/db';
 import { type SQL, sql } from '@kb/db/orm';
-import { EMBEDDING_DIMENSIONS } from '@kb/shared';
-
 import type { CoreDeps } from '../deps.ts';
+import { validEmbeddingsOrNull } from '../llm/embeddings.ts';
 
 /**
  * Hybrid retrieval (D7): pgvector cosine distance + Postgres full-text search, fused with Reciprocal
@@ -61,14 +60,6 @@ export interface SearchChunksOptions {
 
 type SearchDeps = Pick<CoreDeps, 'db' | 'models' | 'logger'>;
 
-function isValidEmbedding(vector: unknown): vector is number[] {
-  return (
-    Array.isArray(vector) &&
-    vector.length === EMBEDDING_DIMENSIONS &&
-    vector.every((x) => typeof x === 'number' && Number.isFinite(x))
-  );
-}
-
 /**
  * Query embeddings (RETRIEVAL_QUERY task type), `null` per query that cannot be embedded (no key,
  * provider failure, bad vector). Never throws: retrieval degrades to keyword-only instead.
@@ -85,13 +76,10 @@ export async function embedQueries(
       queries.length === 1 && queries[0] !== undefined
         ? [await embeddings.embedQuery(queries[0])]
         : await embeddings.embedDocuments([...queries]);
-    return queries.map((_, i) => {
-      const vector = vectors[i];
-      return isValidEmbedding(vector) ? vector : null;
-    });
+    return validEmbeddingsOrNull(deps.logger, 'query', queries.length, vectors);
   } catch (error) {
     deps.logger.warn(
-      { err: error instanceof Error ? error.message : String(error) },
+      { err: error, total: queries.length },
       'query embedding failed; falling back to keyword search',
     );
     return queries.map(() => null);
