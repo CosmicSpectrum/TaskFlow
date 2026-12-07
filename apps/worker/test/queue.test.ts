@@ -52,7 +52,6 @@ function services(overrides: Partial<JobServices>): JobServices {
     pollFeed: () => Promise.resolve({ inserted: [], skipped: [] }),
     processChange: () =>
       Promise.resolve({ status: 'no_impact', proposalIds: [], droppedDrafts: [] }),
-    regenerateProposal: () => Promise.resolve({ proposalId: null }),
     extractLesson: () => Promise.resolve({ lessonId: null }),
     backfill: () =>
       Promise.resolve({
@@ -97,10 +96,6 @@ describe('worker on pg-boss', () => {
           await aiJob();
           return { status: 'no_impact', proposalIds: [], droppedDrafts: [] };
         },
-        regenerateProposal: async () => {
-          await aiJob();
-          return { proposalId: null };
-        },
         extractLesson: async () => {
           await aiJob();
           return { lessonId: null };
@@ -115,7 +110,6 @@ describe('worker on pg-boss', () => {
     for (let i = 0; i < 2; i += 1) {
       const id = crypto.randomUUID();
       await jobQueue.enqueue(JOBS.processChange, { changeId: id });
-      await jobQueue.enqueue(JOBS.regenerateProposal, { proposalId: id, requestedBy: 'Dana' });
       await jobQueue.enqueue(JOBS.extractLesson, { proposalId: id, kind: 'edited' });
     }
     await jobQueue.enqueue(JOBS.pollFeed, {});
@@ -127,7 +121,7 @@ describe('worker on pg-boss', () => {
     expect(running).toBe(2);
 
     release();
-    await vi.waitFor(() => expect(finished).toBe(6), { timeout: 15_000 });
+    await vi.waitFor(() => expect(finished).toBe(4), { timeout: 15_000 });
     expect(most).toBe(2);
   });
 

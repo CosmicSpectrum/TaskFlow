@@ -6,7 +6,6 @@ import { MemoryRouter } from 'react-router';
 
 import { createQueryClient } from '../src/api/queries.ts';
 import { PreferencesProvider } from '../src/lib/preferences.tsx';
-import { RegenerationProvider } from '../src/pages/review/regeneration.tsx';
 
 export function testQueryClient(): QueryClient {
   const client = createQueryClient();
@@ -23,13 +22,11 @@ export function renderApp(
   const view = render(
     <QueryClientProvider client={client}>
       <PreferencesProvider>
-        <RegenerationProvider>
-          <ConfigProvider theme={{ token: { motion: false } }}>
-            <AntApp>
-              <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
-            </AntApp>
-          </ConfigProvider>
-        </RegenerationProvider>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <AntApp>
+            <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
+          </AntApp>
+        </ConfigProvider>
       </PreferencesProvider>
     </QueryClientProvider>,
     // As in development, where effects run twice.

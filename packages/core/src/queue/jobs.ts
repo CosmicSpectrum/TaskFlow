@@ -1,11 +1,10 @@
-import { LessonFeedbackKindSchema, PersonNameSchema, UuidSchema } from '@kb/shared';
+import { LessonFeedbackKindSchema, UuidSchema } from '@kb/shared';
 import { z } from 'zod';
 
 /** Job names (D5). Use the constants at call sites: `queue.enqueue(JOBS.processChange, …)`. */
 export const JOBS = {
   pollFeed: 'poll-feed',
   processChange: 'process-change',
-  regenerateProposal: 'regenerate-proposal',
   extractLesson: 'extract-lesson',
   backfillEmbeddings: 'backfill-embeddings',
 } as const;
@@ -21,8 +20,6 @@ export const JOB_PAYLOAD_SCHEMAS = {
   [JOBS.pollFeed]: z.object({}),
   /** Run the change graph for one product change (B4 `processChange`). */
   [JOBS.processChange]: z.object({ changeId: UuidSchema }),
-  /** Re-draft one outdated proposal against the article's latest version (C4, B4). */
-  [JOBS.regenerateProposal]: z.object({ proposalId: UuidSchema, requestedBy: PersonNameSchema }),
   /** Distill a rejection-with-reason or an edit-and-accept into a reviewer lesson (D10, B4). */
   [JOBS.extractLesson]: z.object({ proposalId: UuidSchema, kind: LessonFeedbackKindSchema }),
   /** Create missing chunks and fill missing embeddings (C1, `indexing.backfill`). */
@@ -41,8 +38,6 @@ export function defaultSingletonKey<N extends JobName>(job: N, payload: JobPaylo
   switch (job) {
     case JOBS.processChange:
       return `change:${p.changeId}`;
-    case JOBS.regenerateProposal:
-      return `regenerate:${p.proposalId}`;
     case JOBS.extractLesson:
       return `lesson:${p.proposalId}:${p.kind}`;
     default:

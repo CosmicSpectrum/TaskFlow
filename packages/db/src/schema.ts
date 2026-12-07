@@ -215,7 +215,7 @@ export const productChanges = pgTable(
 
 /**
  * "Outdated" is not stored (C4): compare `base_version_id` with `articles.current_version_id` at read
- * time. A regenerated proposal is found by the same (change_id, article_id).
+ * time.
  * At most one PENDING proposal per (change, article): supersede or delete the old one before inserting
  * its replacement. `create` proposals (article_id NULL) are not constrained.
  */

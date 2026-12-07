@@ -6,7 +6,7 @@ import {
   ProposalTypeSchema,
 } from '@kb/shared';
 import { Button, Select, Skeleton } from 'antd';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { useChanges, useProposals } from '../../api/queries.ts';
 import { EmptyState } from '../../components/Brand.tsx';
@@ -40,7 +40,6 @@ export function ReviewPage() {
   const { proposalId } = useParams();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const location = useLocation();
   const filters = readFilters(params);
   const proposals = useProposals('all');
   const changes = useChanges().data?.items ?? [];
@@ -48,7 +47,6 @@ export function ReviewPage() {
   const all = proposals.data?.items ?? [];
   const groups = groupByChange(filterProposals(all, filters), changes);
   const waiting = all.filter((p) => p.status === 'pending').length;
-  const notice = (location.state as { notice?: string } | null)?.notice ?? null;
 
   const open = (id: string) =>
     void navigate({ pathname: `/review/${id}`, search: params.toString() });
@@ -166,7 +164,7 @@ export function ReviewPage() {
         ))
       )}
 
-      {proposalId && <ProposalDrawer id={proposalId} onClose={close} notice={notice} />}
+      {proposalId && <ProposalDrawer id={proposalId} onClose={close} />}
     </Page>
   );
 }

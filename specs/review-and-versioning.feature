@@ -99,22 +99,6 @@ Feature: Review queue and article versions
     And kb-006 version 2 still holds Noa's edit
 
   @deterministic
-  Scenario: Regenerating replaces an outdated proposal with a new one
-    Given kb-030 is at version 2
-    And the CHG-003 proposal for kb-030 is outdated
-    When Dana asks to regenerate it against the latest version
-    Then there is a new pending CHG-003 proposal for kb-030 drafted against version 2
-    And the outdated CHG-003 proposal for kb-030 becomes "superseded"
-    And no other article is re-drafted
-
-  @llm
-  Scenario: A regenerated proposal keeps what the latest version already says
-    Given kb-030 version 2 says Standard 1,500 and Pro 50,000 actions per month
-    And the CHG-003 proposal for kb-030 is outdated
-    When Dana asks to regenerate it against the latest version
-    Then the new CHG-003 proposal for kb-030 keeps the limits 1,500 and 50,000 from version 2
-
-  @deterministic
   Scenario: An accepted proposal goes live even when embedding fails
     Given a pending CHG-004 proposal for kb-024 drafted against version 1
     And the embedding service is failing

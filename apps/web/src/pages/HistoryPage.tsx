@@ -108,7 +108,7 @@ function History({
           showIcon
           type="warning"
           title={`${plural(outdated.length, 'pending proposal')} drafted against an older version`}
-          description="Open it to regenerate against the latest version."
+          description="It can’t be accepted any more: reject it, and edit the article manually if needed."
           action={
             <Button size="small" onClick={() => void navigate(`/review/${outdated[0]!.id}`)}>
               Open proposal

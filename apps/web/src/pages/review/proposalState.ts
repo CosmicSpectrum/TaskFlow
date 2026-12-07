@@ -8,16 +8,11 @@ import type {
 
 /* The rules of the review screens, kept free of React so they can be tested directly. */
 
-/** What the drawer is showing. `outdated` and `regenerating` refine a pending proposal. */
-export type ReviewPhase =
-  'pending' | 'outdated' | 'regenerating' | 'superseded' | 'accepted' | 'rejected';
+/** What the drawer is showing. `outdated` refines a pending proposal. */
+export type ReviewPhase = 'pending' | 'outdated' | 'superseded' | 'accepted' | 'rejected';
 
-export function reviewPhase(
-  proposal: Pick<Proposal, 'status' | 'isOutdated'>,
-  regenerating: boolean,
-): ReviewPhase {
+export function reviewPhase(proposal: Pick<Proposal, 'status' | 'isOutdated'>): ReviewPhase {
   if (proposal.status !== 'pending') return proposal.status;
-  if (regenerating) return 'regenerating';
   return proposal.isOutdated ? 'outdated' : 'pending';
 }
 
@@ -25,21 +20,15 @@ export interface ReviewActions {
   accept: boolean;
   editAndAccept: boolean;
   reject: boolean;
-  regenerate: boolean;
 }
 
-export function reviewActions(
-  type: ProposalType,
-  phase: ReviewPhase,
-  llmConfigured: boolean,
-): ReviewActions {
+export function reviewActions(type: ProposalType, phase: ReviewPhase): ReviewActions {
   return {
     accept: phase === 'pending',
     // Archiving has no content to edit (the API rejects `edited` for it).
     editAndAccept: phase === 'pending' && type !== 'archive',
-    // An outdated proposal can still be turned down without redrafting it.
+    // An outdated proposal can't be accepted (C19), but it can be turned down.
     reject: phase === 'pending' || phase === 'outdated',
-    regenerate: phase === 'outdated' && llmConfigured,
   };
 }
 
@@ -50,22 +39,6 @@ export function sameContent(a: ProposedContent, b: ProposedContent): boolean {
     a.category === b.category &&
     a.bodyMd.trim() === b.bodyMd.trim() &&
     a.tags.join('\n') === b.tags.join('\n')
-  );
-}
-
-/** The newer draft for the same change and article, if this one was replaced (C4). */
-export function findReplacement(
-  proposal: Proposal,
-  all: readonly Proposal[],
-): Proposal | undefined {
-  if (!proposal.article) return undefined;
-  return all.find(
-    (other) =>
-      other.id !== proposal.id &&
-      other.change.id === proposal.change.id &&
-      other.article?.id === proposal.article?.id &&
-      other.status !== 'superseded' &&
-      other.createdAt >= proposal.createdAt,
   );
 }
 

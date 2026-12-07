@@ -2,7 +2,7 @@ import { CheckOutlined, CloseOutlined, EditOutlined } from '@ant-design/icons';
 import { LIMITS, type Proposal, type ProposedContent } from '@kb/shared';
 import { Alert, App, Button, Drawer, Input, Modal, Skeleton, Tag } from 'antd';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 
 import {
   useAcceptProposal,
@@ -11,7 +11,6 @@ import {
   useProposal,
   useProposals,
   useRejectProposal,
-  useStatus,
 } from '../../api/queries.ts';
 import { contentProblem } from '../../components/ContentFields.tsx';
 import { LoadError } from '../../components/Page.tsx';
@@ -22,15 +21,7 @@ import { useCopyText } from '../../lib/useCopyText.ts';
 import { EditAndAccept } from './EditAndAccept.tsx';
 import { PhaseBanner } from './PhaseBanner.tsx';
 import { ProposalContent } from './ProposalContent.tsx';
-import {
-  findCorrection,
-  findReplacement,
-  reviewActions,
-  reviewPhase,
-  sameContent,
-} from './proposalState.ts';
-import { useRegenerationStore } from './regeneration.tsx';
-import { useRegeneration } from './useRegeneration.ts';
+import { findCorrection, reviewActions, reviewPhase, sameContent } from './proposalState.ts';
 
 const WIDTH = 'min(920px, 100%)';
 
@@ -67,32 +58,19 @@ function Header({ proposal }: { proposal: Proposal }) {
 interface DrawerContentProps {
   proposal: Proposal;
   onClose: () => void;
-  notice: string | null;
 }
 
 /** Everything that depends on one loaded proposal; remounted when another one is opened. */
-function ProposalDrawerContent({ proposal, onClose, notice }: DrawerContentProps) {
+function ProposalDrawerContent({ proposal, onClose }: DrawerContentProps) {
   const reviewer = useReviewer();
-  const navigate = useNavigate();
   const { message } = App.useApp();
-  const llmConfigured = useStatus().data?.llmConfigured !== false;
   const changes = useChanges().data?.items ?? [];
-  const all = useProposals('all').data?.items ?? [];
   const article = useArticle(proposal.isOutdated ? proposal.article?.id : undefined);
   const accept = useAcceptProposal(proposal.id);
   const reject = useRejectProposal(proposal.id);
-  const regeneration = useRegeneration(
-    proposal,
-    changes.find((change) => change.id === proposal.change.id),
-    (replacement) =>
-      void navigate(`/review/${replacement.id}`, {
-        replace: true,
-        state: { notice: 'Regenerated against the latest version.' },
-      }),
-  );
 
-  const phase = reviewPhase(proposal, regeneration.running);
-  const actions = reviewActions(proposal.type, phase, llmConfigured);
+  const phase = reviewPhase(proposal);
+  const actions = reviewActions(proposal.type, phase);
   const [edited, setEdited] = useState<ProposedContent | null>(null);
   const [note, setNote] = useState('');
   const [rejecting, setRejecting] = useState(false);
@@ -163,7 +141,9 @@ function ProposalDrawerContent({ proposal, onClose, notice }: DrawerContentProps
     ) : (
       <div className="kb-drawer-actions">
         {phase === 'outdated' && (
-          <span className="kb-muted kb-grow">Regenerate to re-enable Accept</span>
+          <span className="kb-muted kb-grow">
+            Reject it, then edit the article manually if needed
+          </span>
         )}
         <Button
           danger
@@ -207,28 +187,14 @@ function ProposalDrawerContent({ proposal, onClose, notice }: DrawerContentProps
       footer={footer}
     >
       <div className="kb-stack">
-        {notice && <Alert type="success" showIcon title={notice} />}
         {failure && <Alert type="error" showIcon title={failure.message} />}
         {unpublished && (
           <Alert
             type="warning"
             showIcon
             title="Your edited text wasn’t published"
-            description="Copy it before you regenerate or close this proposal."
+            description="Copy it before you close this proposal."
             action={<Button onClick={() => void copy(edited.bodyMd)}>Copy my text</Button>}
-          />
-        )}
-        {regeneration.error && (
-          <Alert
-            type="error"
-            showIcon
-            title="Couldn’t regenerate this proposal"
-            description={regeneration.error}
-            action={
-              <Button danger disabled={!actions.regenerate} onClick={regeneration.start}>
-                Try again
-              </Button>
-            }
           />
         )}
         {editing ? (
@@ -245,15 +211,8 @@ function ProposalDrawerContent({ proposal, onClose, notice }: DrawerContentProps
               phase={phase}
               article={article.data}
               correction={findCorrection(proposal, changes)}
-              replacement={findReplacement(proposal, all)}
-              canRegenerate={actions.regenerate}
-              onRegenerate={regeneration.start}
             />
-            {phase === 'regenerating' ? (
-              <Skeleton active paragraph={{ rows: 8 }} />
-            ) : (
-              <ProposalContent proposal={proposal} />
-            )}
+            <ProposalContent proposal={proposal} />
           </>
         )}
       </div>
@@ -287,12 +246,10 @@ function ProposalDrawerContent({ proposal, onClose, notice }: DrawerContentProps
 interface ProposalDrawerProps {
   id: string;
   onClose: () => void;
-  notice?: string | null;
 }
 
-export function ProposalDrawer({ id, onClose, notice = null }: ProposalDrawerProps) {
-  const { entries } = useRegenerationStore();
-  const query = useProposal(id, { fastPoll: entries[id]?.error === null });
+export function ProposalDrawer({ id, onClose }: ProposalDrawerProps) {
+  const query = useProposal(id);
   // The queue already has everything but the trace, so show that while the detail loads.
   const listed = useProposals('all').data?.items.find((item) => item.id === id);
   const proposal = query.data ?? listed;
@@ -308,5 +265,5 @@ export function ProposalDrawer({ id, onClose, notice = null }: ProposalDrawerPro
       </Drawer>
     );
   }
-  return <ProposalDrawerContent key={id} proposal={proposal} onClose={onClose} notice={notice} />;
+  return <ProposalDrawerContent key={id} proposal={proposal} onClose={onClose} />;
 }

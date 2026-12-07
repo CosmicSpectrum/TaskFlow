@@ -47,8 +47,8 @@ export const ProposalTypeSchema = z.enum(PROPOSAL_TYPES);
 export type ProposalType = z.infer<typeof ProposalTypeSchema>;
 
 /**
- * Review status of a proposal. `superseded`: replaced by a correcting change or by a regenerated
- * proposal (C4). "Outdated" is NOT a status: it is computed at read time (see `Proposal.isOutdated`).
+ * Review status of a proposal. `superseded`: replaced by a correcting change. "Outdated" is NOT a
+ * status: it is computed at read time (C4, see `Proposal.isOutdated`).
  */
 export const PROPOSAL_STATUSES = ['pending', 'accepted', 'rejected', 'superseded'] as const;
 export const ProposalStatusSchema = z.enum(PROPOSAL_STATUSES);

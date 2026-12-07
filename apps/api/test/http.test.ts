@@ -41,29 +41,6 @@ describe('rate limits', () => {
     expect((await app.inject('/api/changes?status=nope')).statusCode).toBe(400);
   });
 
-  it('shares the changes budget between manual changes and regenerate, per client', async () => {
-    const app = testApp({ ...limits, RATE_LIMIT_CHANGES_PER_MIN: '2' });
-    const regenerate = {
-      method: 'POST',
-      url: '/api/proposals/not-a-uuid/regenerate',
-      payload: {},
-    } as const;
-
-    expect((await app.inject(change)).statusCode).toBe(400);
-    expect((await app.inject(regenerate)).statusCode).toBe(400);
-    const response = await app.inject(regenerate);
-
-    expect(response.statusCode).toBe(429);
-    expect(response.headers['retry-after']).toBeDefined();
-    expect(response.json()).toMatchObject({ error: { code: 'RATE_LIMITED' } });
-    expect((await app.inject(change)).statusCode).toBe(429);
-    const elsewhere = { ...regenerate, headers: { 'x-forwarded-for': '203.0.113.9' } };
-    expect((await app.inject(elsewhere)).statusCode).toBe(400);
-    // The other reviewer actions stay on the default budget.
-    const reject = { ...regenerate, url: '/api/proposals/not-a-uuid/reject' };
-    expect((await app.inject(reject)).statusCode).toBe(400);
-  });
-
   it('shares one default bucket across the other routes, unknown URLs included', async () => {
     const app = testApp(limits);
     await app.inject('/health');

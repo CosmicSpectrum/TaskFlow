@@ -10,25 +10,24 @@ embedding backfill and queues every change that was waiting for AI (C2).
 
 Defined in [`packages/core/src/queue/policies.ts`](../../packages/core/src/queue/policies.ts).
 
-| Job                   | Runs                              | Retries | Delay between attempts       | Time limit per attempt | After the final failure                                                           |
-| --------------------- | --------------------------------- | ------- | ---------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
-| `poll-feed`           | `intake.pollFeed`                 | 0       | none: the next poll retries  | 60 s                   | Nothing is lost: the cursor did not move, so the next poll reads the same items.  |
-| `process-change`      | `changes.processChange` (B4)      | 3       | from 30 s, doubling (jitter) | 30 min                 | The change becomes `failed` with the reason (see below).                          |
-| `regenerate-proposal` | `changes.regenerateProposal` (B4) | 3       | from 30 s, doubling (jitter) | 30 min                 | `dead-letter`. The old proposal stays pending; the reviewer can ask again.        |
-| `extract-lesson`      | `lessons.extractLesson` (B4)      | 3       | from 30 s, doubling (jitter) | 30 min                 | `dead-letter`. No lesson; the feedback stays on the proposal.                     |
-| `backfill-embeddings` | `indexing.backfill`               | 5       | from 30 s, doubling, ≤10 min | 15 min                 | `dead-letter`. Chunks stay keyword-searchable; the next write or restart retries. |
+| Job                   | Runs                         | Retries | Delay between attempts       | Time limit per attempt | After the final failure                                                           |
+| --------------------- | ---------------------------- | ------- | ---------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
+| `poll-feed`           | `intake.pollFeed`            | 0       | none: the next poll retries  | 60 s                   | Nothing is lost: the cursor did not move, so the next poll reads the same items.  |
+| `process-change`      | `changes.processChange` (B4) | 3       | from 30 s, doubling (jitter) | 30 min                 | The change becomes `failed` with the reason (see below).                          |
+| `extract-lesson`      | `lessons.extractLesson` (B4) | 3       | from 30 s, doubling (jitter) | 30 min                 | `dead-letter`. No lesson; the feedback stays on the proposal.                     |
+| `backfill-embeddings` | `indexing.backfill`          | 5       | from 30 s, doubling, ≤10 min | 15 min                 | `dead-letter`. Chunks stay keyword-searchable; the next write or restart retries. |
 
 Delays are capped at 10 minutes. These retries sit on top of the per-call retries of the model client.
 
 ## Concurrency
 
 `WORKER_CONCURRENCY` (default 2) is the **total** number of AI jobs one worker runs at once, across
-`process-change`, `regenerate-proposal` and `extract-lesson` combined (C16). It is also the brake on
+`process-change` and `extract-lesson` combined (C16). It is also the brake on
 the model provider. **At scale, the total is replicas × `WORKER_CONCURRENCY`.** `poll-feed` and
 `backfill-embeddings` run one at a time each, outside this limit.
 
 The limit is held in the worker process, while pg-boss fetches per job type. So up to
-3 × `WORKER_CONCURRENCY` jobs can be fetched, and those over the limit wait for a slot. A waiting job
+2 × `WORKER_CONCURRENCY` jobs can be fetched, and those over the limit wait for a slot. A waiting job
 already counts as running: its time limit has started (hence 30 minutes), and a shutdown fails it too,
 using one of its attempts.
 

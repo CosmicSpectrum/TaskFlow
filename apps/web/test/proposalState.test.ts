@@ -7,7 +7,6 @@ import { createMockFetch } from '../src/mock/server.ts';
 import {
   filterProposals,
   findCorrection,
-  findReplacement,
   groupByChange,
   reviewActions,
   reviewPhase,
@@ -16,48 +15,37 @@ import {
 
 describe('review phase', () => {
   it.each([
-    ['pending', false, false, 'pending'],
-    ['pending', true, false, 'outdated'],
-    ['pending', true, true, 'regenerating'],
-    ['superseded', false, false, 'superseded'],
-    ['superseded', false, true, 'superseded'],
-    ['accepted', false, false, 'accepted'],
-    ['rejected', false, false, 'rejected'],
-  ] as const)('%s (outdated: %s, regenerating: %s) is %s', (status, isOutdated, busy, phase) => {
-    expect(reviewPhase({ status, isOutdated }, busy)).toBe(phase);
+    ['pending', false, 'pending'],
+    ['pending', true, 'outdated'],
+    ['superseded', false, 'superseded'],
+    ['accepted', false, 'accepted'],
+    ['rejected', false, 'rejected'],
+  ] as const)('%s (outdated: %s) is %s', (status, isOutdated, phase) => {
+    expect(reviewPhase({ status, isOutdated })).toBe(phase);
   });
 
-  const none = { accept: false, editAndAccept: false, reject: false, regenerate: false };
+  const none = { accept: false, editAndAccept: false, reject: false };
 
   it('allows accept, edit and reject on a fresh proposal', () => {
-    expect(reviewActions('update', 'pending', true)).toEqual({
+    expect(reviewActions('update', 'pending')).toEqual({
       accept: true,
       editAndAccept: true,
       reject: true,
-      regenerate: false,
     });
   });
 
   it('never offers editing for an archive proposal', () => {
-    expect(reviewActions('archive', 'pending', true).editAndAccept).toBe(false);
+    expect(reviewActions('archive', 'pending').editAndAccept).toBe(false);
   });
 
-  it('blocks accepting an outdated proposal but allows regenerating or rejecting it', () => {
-    expect(reviewActions('update', 'outdated', true)).toEqual({
-      ...none,
-      reject: true,
-      regenerate: true,
-    });
+  it('blocks accepting an outdated proposal but allows rejecting it', () => {
+    expect(reviewActions('update', 'outdated')).toEqual({ ...none, reject: true });
   });
 
-  it('cannot regenerate without an API key', () => {
-    expect(reviewActions('update', 'outdated', false).regenerate).toBe(false);
-  });
-
-  it.each(['regenerating', 'superseded', 'accepted', 'rejected'] as const)(
+  it.each(['superseded', 'accepted', 'rejected'] as const)(
     'disables everything when %s',
     (phase) => {
-      expect(reviewActions('update', phase, true)).toEqual(none);
+      expect(reviewActions('update', phase)).toEqual(none);
     },
   );
 });
@@ -99,13 +87,6 @@ describe('queue', () => {
   it('finds the correcting change of a superseded proposal', () => {
     expect(findCorrection(byId(3), changes)?.externalId).toBe('CHG-004');
     expect(findCorrection(byId(1), changes)).toBeUndefined();
-  });
-
-  it('finds the newer draft for the same change and article', () => {
-    const old = { ...byId(5), status: 'superseded' as const };
-    const newer = { ...byId(5), id: uuid(9, 1), createdAt: new Date().toISOString() };
-    expect(findReplacement(old, [...proposals, newer])?.id).toBe(newer.id);
-    expect(findReplacement(old, [old])).toBeUndefined();
   });
 
   it('treats unchanged text as unchanged', () => {

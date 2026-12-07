@@ -1,4 +1,4 @@
-/** Review actions on proposals (D11): accept, reject, ask to regenerate, supersede. */
+/** Review actions on proposals (D11): accept, reject, supersede. */
 import {
   type DbExecutor,
   type DbTransaction,
@@ -9,16 +9,10 @@ import {
   proposals,
 } from '@kb/db';
 import { and, eq } from '@kb/db/orm';
-import type {
-  AcceptProposalRequest,
-  Proposal,
-  RegenerateProposalRequest,
-  RegenerateProposalResponse,
-  RejectProposalRequest,
-} from '@kb/shared';
+import type { AcceptProposalRequest, Proposal, RejectProposalRequest } from '@kb/shared';
 
 import type { CoreDeps } from '../deps.ts';
-import { LlmNotConfiguredError, NotFoundError, NotPendingError } from '../errors.ts';
+import { NotFoundError, NotPendingError } from '../errors.ts';
 import { JOBS } from '../queue/jobs.ts';
 import { InvalidReviewError } from './errors.ts';
 import { getProposal } from './proposals.ts';
@@ -199,26 +193,6 @@ export async function rejectProposal(
   });
   deps.logger.info({ proposalId, changeId }, 'proposal rejected');
   return getProposal(deps, proposalId);
-}
-
-/**
- * POST /api/proposals/:id/regenerate (C4). Only queues the job: the worker drafts the new proposal and
- * supersedes this one. Asking again while the job is waiting queues nothing new.
- */
-export async function requestRegenerate(
-  deps: CoreDeps,
-  proposalId: string,
-  request: RegenerateProposalRequest,
-): Promise<RegenerateProposalResponse> {
-  const [proposal] = await deps.db.select().from(proposals).where(eq(proposals.id, proposalId));
-  assertPendingProposal(proposal, proposalId);
-  if (!deps.models.configured) throw new LlmNotConfiguredError('regenerate');
-
-  await deps.queue.enqueue(JOBS.regenerateProposal, {
-    proposalId,
-    requestedBy: request.reviewer,
-  });
-  return { proposalId, queued: true };
 }
 
 /**

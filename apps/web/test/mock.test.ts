@@ -53,7 +53,6 @@ describe('mock mode', () => {
     }
     await call('acceptProposal', { params: { id: uuid(5, 4) }, body: { reviewer: author } });
     await call('rejectProposal', { params: { id: uuid(5, 6) }, body: { reviewer: author } });
-    await call('regenerateProposal', { params: { id: uuid(5, 5) }, body: { reviewer: author } });
 
     for (const question of [
       'What is the Standard limit?',

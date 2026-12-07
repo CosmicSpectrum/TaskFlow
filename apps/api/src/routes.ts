@@ -23,7 +23,7 @@ export type SharedDeps = Omit<CoreDeps, 'logger'>;
 
 export function registerRoutes(app: FastifyInstance, shared: SharedDeps): void {
   const { config } = shared;
-  const options = routeOptions(app, config);
+  const options = routeOptions(config);
 
   for (const name of Object.keys(API_ROUTES) as RouteName[]) {
     const contract: RouteContract = API_ROUTES[name];
@@ -55,20 +55,11 @@ export function registerRoutes(app: FastifyInstance, shared: SharedDeps): void {
 }
 
 /** Per-route settings. Routes without a rate limit here share the per-IP default one. */
-function routeOptions(
-  app: FastifyInstance,
-  config: Config,
-): Partial<Record<RouteName, RouteShorthandOptions>> {
-  // Manual changes and regenerations both queue LLM work in the worker and draw from one budget
-  // (C16). One limiter instance means one counter; `rateLimit: false` keeps the default one off.
-  const changes: RouteShorthandOptions = {
-    config: { rateLimit: false },
-    onRequest: app.rateLimit({ max: config.RATE_LIMIT_CHANGES_PER_MIN }),
-  };
+function routeOptions(config: Config): Partial<Record<RouteName, RouteShorthandOptions>> {
   return {
     ask: { config: { rateLimit: { max: config.RATE_LIMIT_ASK_PER_MIN } } },
-    createChange: changes,
-    regenerateProposal: changes,
+    // Manual changes queue LLM work in the worker (C16).
+    createChange: { config: { rateLimit: { max: config.RATE_LIMIT_CHANGES_PER_MIN } } },
     // The 10s healthcheck would otherwise flood the logs.
     health: { logLevel: 'warn' },
   };

@@ -1,30 +1,25 @@
 /**
  * Graph-path tests of the change graph (D9) with scripted models on a real Postgres: no impact,
  * update (+ idempotent retry), create, archive, corrections (by id, in words, a mere mention, one
- * still processing), an unparseable reply (C18), regenerate.
+ * still processing), an unparseable reply (C18).
  * Validation retry/drop and compliance warnings are covered by the Gherkin specs
  * (proposals.spec.ts, learning-loop.spec.ts).
  */
-import { productChanges, proposalLessons, proposals, seedArticles } from '@kb/db';
+import { productChanges, seedArticles } from '@kb/db';
 import { eq } from '@kb/db/orm';
 import { type TestDatabase, resetDatabase, startTestDatabase } from '@kb/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { applyEdits, processChange, regenerateProposal } from '../../src/changes/index.ts';
+import { applyEdits, processChange } from '../../src/changes/index.ts';
 import { LlmNotConfiguredError } from '../../src/errors.ts';
 import { backfill } from '../../src/indexing/index.ts';
-import {
-  createFakeModelProvider,
-  createTestDeps,
-  publishVersionFixture,
-} from '../../src/testing/index.ts';
+import { createFakeModelProvider, createTestDeps } from '../../src/testing/index.ts';
 import {
   FEED_CHANGES,
   type ChangeScript,
   currentVersion,
   editsReply,
   insertFeedChange,
-  insertLesson,
   normalizedFor,
   promptText,
   proposalsOf,
@@ -592,110 +587,5 @@ describe('unparseable model replies (C18)', () => {
     ).rejects.toThrow();
     expect(models.model('normalize').calls).toHaveLength(1);
     expect((await changeRow(changeId)).status).toBe('processing');
-  });
-});
-
-describe('regenerateProposal', () => {
-  it('re-drafts against the current version, supersedes the old proposal and keeps its lessons', async () => {
-    const lessonId = await insertLesson(testDb.db, {
-      rule: 'When a plan limit changes, update every plan limit in the article.',
-      scope: ['update'],
-      embedText: 'automation actions limit standard pro',
-    });
-    const script = chg001Script({ compliance: { 'kb-024': [[]] } });
-    const changeId = await insertFeedChange(testDb.db, 'CHG-001');
-    const models = scriptChangeModels(script);
-    const deps = createTestDeps({ db: testDb.db, models });
-    const {
-      proposalIds: [oldId],
-    } = await processChange(deps, changeId);
-    if (!oldId) throw new Error('no proposal');
-
-    // Someone edits kb-024 meanwhile: the proposal is now outdated.
-    const v2 = await publishVersionFixture(deps, {
-      articleId: 'kb-024',
-      replace: [['Runs that fail don’t count.', 'Failed runs never count.']],
-    }).catch(() =>
-      publishVersionFixture(deps, {
-        articleId: 'kb-024',
-        replace: [["Runs that fail don't count.", 'Failed runs never count.']],
-      }),
-    );
-
-    const { proposalId } = await regenerateProposal(deps, oldId);
-
-    const saved = await proposalsOf(testDb.db, changeId, 'kb-024');
-    expect(saved.find((p) => p.id === oldId)?.status).toBe('superseded');
-    const fresh = saved.find((p) => p.id === proposalId);
-    expect(fresh).toMatchObject({ status: 'pending', baseVersionId: v2.versionId });
-    expect(fresh?.proposed?.bodyMd).toContain('Failed runs never count.');
-    expect(fresh?.proposed?.bodyMd).toContain('**Standard:** 1,000 actions per month');
-    const lessons = await testDb.db
-      .select()
-      .from(proposalLessons)
-      .where(eq(proposalLessons.proposalId, proposalId ?? ''));
-    expect(lessons.map((l) => l.lessonId)).toEqual([lessonId]);
-    // Only drafting ran again.
-    expect(models.model('normalize').calls).toHaveLength(1);
-    expect(models.model('plan').calls).toHaveLength(1);
-  });
-
-  it('numbers the applied lessons as the original proposal did', async () => {
-    // The second lesson shares more words with CHG-001's facts, so it ranks #1 although it is newer.
-    await insertLesson(testDb.db, {
-      rule: 'Rule about boards.',
-      scope: ['update'],
-      embedText: 'boards',
-    });
-    await insertLesson(testDb.db, {
-      rule: 'Rule about limits.',
-      scope: ['update'],
-      embedText: normalizedFor('CHG-001').facts.join(' '),
-    });
-    const changeId = await insertFeedChange(testDb.db, 'CHG-001');
-    const models = scriptChangeModels(chg001Script({ compliance: { 'kb-024': [[]] } }));
-    const deps = createTestDeps({ db: testDb.db, models });
-    const {
-      proposalIds: [oldId],
-    } = await processChange(deps, changeId);
-
-    await regenerateProposal(deps, oldId ?? '');
-
-    const [original, regenerated] = models.model('draft').calls.map(promptText);
-    const rules = (prompt = '') =>
-      /<reviewer_rules>\n([\s\S]*?)\n<\/reviewer_rules>/.exec(prompt)?.[1];
-    expect(rules(original)).toBe('#1 Rule about limits.\n#2 Rule about boards.');
-    expect(rules(regenerated)).toBe(rules(original));
-  });
-
-  it('saves the regenerated proposal as superseded when a correction has arrived meanwhile', async () => {
-    const changeId = await insertFeedChange(testDb.db, 'CHG-001');
-    const deps = createTestDeps({ db: testDb.db, models: scriptChangeModels(chg001Script()) });
-    const {
-      proposalIds: [oldId],
-    } = await processChange(deps, changeId);
-    await insertFeedChange(testDb.db, 'CHG-004', {
-      supersedesChangeId: changeId,
-      status: 'proposed',
-    });
-
-    const { proposalId } = await regenerateProposal(deps, oldId ?? '');
-
-    const saved = await proposalsOf(testDb.db, changeId);
-    expect(saved.map((p) => p.status).sort()).toEqual(['superseded', 'superseded']);
-    expect(saved.some((p) => p.id === proposalId)).toBe(true);
-  });
-
-  it('is a no-op for a proposal that is no longer pending', async () => {
-    const changeId = await insertFeedChange(testDb.db, 'CHG-001');
-    const deps = createTestDeps({ db: testDb.db, models: scriptChangeModels(chg001Script()) });
-    const {
-      proposalIds: [oldId],
-    } = await processChange(deps, changeId);
-    if (!oldId) throw new Error('no proposal');
-    await testDb.db.update(proposals).set({ status: 'rejected' }).where(eq(proposals.id, oldId));
-
-    expect(await regenerateProposal(deps, oldId)).toEqual({ proposalId: null });
-    expect(deps.models.model('draft').calls).toHaveLength(1);
   });
 });

@@ -3,9 +3,8 @@
  */
 import type { RunnableConfig } from '@langchain/core/runnables';
 import { articleVersions, lessonSources, productChanges, proposals, reviewLessons } from '@kb/db';
-import { and, asc, eq, inArray, isNotNull, sql } from '@kb/db/orm';
+import { and, asc, eq, isNotNull, sql } from '@kb/db/orm';
 import {
-  type AppliedLesson,
   type ArticleCategory,
   CHANGE_TYPES,
   type ChangeType,
@@ -213,27 +212,6 @@ export async function retrieveLessons(
       .limit(k);
   });
   return rows.map((row) => ({ id: row.id, rule: row.rule, similarity: 1 - Number(row.distance) }));
-}
-
-/**
- * Lessons applied earlier, in the order `retrieveLessons` ranks them for `text` (most similar first),
- * so a regenerated proposal numbers them (#1, #2, …) like the original did. Lessons disabled since
- * then are kept: they were applied. Without a query embedding, oldest first.
- */
-export async function rankLessons(
-  deps: CoreDeps,
-  input: { lessonIds: readonly string[]; text: string },
-): Promise<AppliedLesson[]> {
-  if (input.lessonIds.length === 0) return [];
-  const [embedding] = await embedQueries(deps, [input.text]);
-  const order = embedding
-    ? [sql`${reviewLessons.embedding} <=> ${JSON.stringify(embedding)}::vector`]
-    : [asc(reviewLessons.createdAt)];
-  return deps.db
-    .select({ id: reviewLessons.id, rule: reviewLessons.rule })
-    .from(reviewLessons)
-    .where(inArray(reviewLessons.id, [...input.lessonIds]))
-    .orderBy(...order, asc(reviewLessons.id));
 }
 
 /** A draft as seen by the compliance check. */
