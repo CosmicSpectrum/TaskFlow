@@ -39,6 +39,11 @@ export const ConfigSchema = z.object({
   DATABASE_URL: z.url().default('postgres://kb:kb@localhost:5432/knowledge_brain'),
   EVAL_DATABASE_URL: z.url().default('postgres://kb:kb@localhost:5432/knowledge_brain_eval'),
 
+  // --- Network (D5). Containers set HOST=0.0.0.0; the local default only listens on loopback.
+  HOST: z.string().trim().min(1).default('127.0.0.1'),
+  API_PORT: positiveInt.default(3000),
+  CHANGELOG_MOCK_PORT: positiveInt.default(4000),
+
   // --- API (D14)
   WEB_ORIGIN: z.url().default('http://localhost:5173'),
   RATE_LIMIT_ASK_PER_MIN: positiveInt.default(10),

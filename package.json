@@ -8,13 +8,17 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm -r --parallel run dev",
+    "dev": "pnpm db:up && pnpm db:migrate && pnpm db:seed && pnpm dev:apps",
+    "dev:apps": "pnpm -r --parallel run dev",
     "build": "pnpm -r run build",
     "typecheck": "tsc -p tsconfig.json && pnpm -r run typecheck",
     "lint": "eslint .",
     "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "db:up": "docker compose -f compose.dev.yml up -d --wait",
+    "db:down": "docker compose -f compose.dev.yml down",
+    "db:reset": "docker compose -f compose.dev.yml down -v && pnpm db:up && pnpm db:migrate && pnpm db:seed",
     "db:generate": "pnpm --filter @kb/db db:generate",
     "db:migrate": "pnpm --filter @kb/db db:migrate",
     "db:seed": "pnpm --filter @kb/db db:seed",

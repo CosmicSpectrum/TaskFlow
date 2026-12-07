@@ -5,14 +5,16 @@
   "description": "Background job worker (pg-boss). Filled in Wave 1.",
   "type": "module",
   "scripts": {
-    "dev": "node --conditions=@kb/source --watch src/index.ts",
+    "dev": "node --env-file-if-exists=../../.env --conditions=@kb/source --watch src/index.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@kb/core": "workspace:*",
-    "@kb/shared": "workspace:*"
+    "@kb/db": "workspace:*",
+    "@kb/shared": "workspace:*",
+    "pino": "^10.4.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",

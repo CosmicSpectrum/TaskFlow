@@ -1,7 +1,36 @@
-import { PACKAGE_NAME as CORE_PACKAGE } from '@kb/core';
+/** API entrypoint: `node dist/index.js` (container) or `pnpm dev` (watch mode from source). */
+import { createDb } from '@kb/db';
+import { parseConfig } from '@kb/shared';
 
-/** Placeholder: the api entrypoint lands here in step 0f / Wave 1. */
-export const PACKAGE_NAME = '@kb/api';
+import { buildApp } from './app.ts';
 
-/** Workspace packages this app builds on (proves the workspace wiring). */
-export const DEPENDS_ON = [CORE_PACKAGE] as const;
+const config = parseConfig(process.env);
+const db = createDb(config.DATABASE_URL, { applicationName: 'api' });
+const app = buildApp({ config, db });
+app.addHook('onClose', async () => {
+  await db.$client.end();
+});
+
+let shuttingDown = false;
+async function shutdown(signal: NodeJS.Signals): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  app.log.info({ signal }, 'shutting down');
+  try {
+    await app.close(); // stops accepting connections, waits for in-flight requests, closes the pool
+    process.exit(0);
+  } catch (error) {
+    app.log.error({ err: error }, 'shutdown failed');
+    process.exit(1);
+  }
+}
+process.once('SIGTERM', (signal) => void shutdown(signal));
+process.once('SIGINT', (signal) => void shutdown(signal));
+
+try {
+  await app.listen({ host: config.HOST, port: config.API_PORT });
+} catch (error) {
+  app.log.fatal({ err: error }, 'failed to start');
+  await db.$client.end();
+  process.exit(1);
+}

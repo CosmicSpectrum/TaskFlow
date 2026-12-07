@@ -1,7 +1,41 @@
-import { PACKAGE_NAME as CORE_PACKAGE } from '@kb/core';
+/** Worker entrypoint: `node dist/index.js` (container) or `pnpm dev` (watch mode from source). */
+import { createModelProvider, indexing } from '@kb/core';
+import { createDb } from '@kb/db';
+import { parseConfig } from '@kb/shared';
+import { pino } from 'pino';
 
-/** Placeholder: the worker entrypoint lands here in step 0f / Wave 1. */
-export const PACKAGE_NAME = '@kb/worker';
+const config = parseConfig(process.env);
+const logger = pino({ name: 'worker', level: config.LOG_LEVEL });
+const db = createDb(config.DATABASE_URL, { applicationName: 'worker' });
+const models = createModelProvider(config);
 
-/** Workspace packages this app builds on (proves the workspace wiring). */
-export const DEPENDS_ON = [CORE_PACKAGE] as const;
+// Keeps the process alive while idle. Wave 1 (B3) replaces this with the pg-boss queue (jobs,
+// feed poller, enqueueing changes waiting for AI).
+const idle = setInterval(() => {}, 60 * 60 * 1000);
+
+let shuttingDown = false;
+async function shutdown(signal: NodeJS.Signals | 'error', code = 0): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ signal }, 'shutting down');
+  clearInterval(idle);
+  try {
+    await db.$client.end();
+  } catch (error) {
+    logger.error({ err: error }, 'closing the database pool failed');
+    code = 1;
+  }
+  process.exit(code);
+}
+process.once('SIGTERM', (signal) => void shutdown(signal));
+process.once('SIGINT', (signal) => void shutdown(signal));
+
+logger.info({ llmConfigured: models.configured }, 'worker starting');
+try {
+  // Chunks every current article version; embeds them only when a key is set (C1, D14).
+  await indexing.backfill({ db, models, logger });
+} catch (error) {
+  logger.error({ err: error }, 'startup backfill failed');
+  await shutdown('error', 1);
+}
+logger.info('worker idle (job processing arrives in Wave 1)');

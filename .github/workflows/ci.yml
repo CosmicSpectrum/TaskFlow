@@ -83,7 +83,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # docker-compose.yml arrives with the runtime skeleton (step 0f); skip until then.
-      # hashFiles() is not available in a job-level `if`, so the guard sits on the step.
-      - if: hashFiles('docker-compose.yml') != ''
-        run: docker compose build
+      # Builds every image (no .env needed: env_file is optional).
+      - run: docker compose build
