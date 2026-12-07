@@ -84,12 +84,13 @@ async function findCorrectedChange(
  */
 function storeChange(deps: CoreDeps, change: IncomingChange): Promise<ProductChangeRow | null> {
   return deps.db.transaction(async (tx) => {
+    const supersedesChangeId = await findCorrectedChange(tx, change);
     const [row] = await tx
       .insert(productChanges)
       .values({
         ...change,
         status: deps.models.configured ? 'received' : 'waiting_for_ai',
-        supersedesChangeId: await findCorrectedChange(tx, change),
+        supersedesChangeId,
       })
       .onConflictDoNothing({ target: [productChanges.source, productChanges.externalId] })
       .returning();
