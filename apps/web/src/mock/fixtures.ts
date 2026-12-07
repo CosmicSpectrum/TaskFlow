@@ -212,6 +212,7 @@ export function createWorld(now: number): World {
       model: 'gemini-4-hydrogen',
       inputTokens: 2100,
       outputTokens: 380,
+      thinkingTokens: 1900,
       output: { edits: 2 },
     },
   ];

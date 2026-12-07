@@ -3,11 +3,11 @@ import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { UsageMetadata } from '@langchain/core/messages';
 import type { ChatGeneration, LLMResult } from '@langchain/core/outputs';
-import type { LlmTask, ModelProvider } from '@kb/core';
+import { type LlmTask, type ModelProvider, llm } from '@kb/core';
 
 /**
  * USD per 1M tokens, paid tier, Standard. From Google's Gemini API pricing page, read 2026-12-07.
- * `gemini-3.8-flash` doubles on 2027-01-01. Output includes thinking tokens.
+ * `gemini-3.8-flash` doubles on 2027-01-01. Thinking tokens are billed at the output price.
  */
 export const PRICES_PER_MILLION: Record<string, { input: number; output: number }> = {
   'gemini-3.8-flash': { input: 0.75, output: 3.75 },
@@ -21,8 +21,10 @@ export interface TaskUsage {
   model: string;
   calls: number;
   inputTokens: number;
-  /** Everything billed as output: the reply plus the model's thinking tokens. */
+  /** The visible reply. */
   outputTokens: number;
+  /** The model's thinking tokens: billed as output, on top of `outputTokens` (C20). */
+  thinkingTokens: number;
 }
 
 class TokenCounter extends BaseCallbackHandler {
@@ -42,9 +44,11 @@ class TokenCounter extends BaseCallbackHandler {
         { usage_metadata?: UsageMetadata } | undefined;
       const usage = message?.usage_metadata;
       if (!usage) continue;
-      this.usage.inputTokens += usage.input_tokens;
-      // `output_tokens` leaves out Gemini's thinking tokens; the total includes them.
-      this.usage.outputTokens += usage.total_tokens - usage.input_tokens;
+      // Same split as the traces: `output_tokens` leaves out Gemini's thinking, the total has it.
+      const read = llm.readUsage(usage);
+      this.usage.inputTokens += read.inputTokens;
+      this.usage.outputTokens += read.outputTokens;
+      this.usage.thinkingTokens += read.thinkingTokens;
     }
   }
 }
@@ -72,7 +76,14 @@ export function meterModels(models: ModelProvider): {
         if (!metered.has(chat)) {
           metered.add(chat);
           const model = models.modelName(task);
-          const usage = { task, model, calls: 0, inputTokens: 0, outputTokens: 0 };
+          const usage = {
+            task,
+            model,
+            calls: 0,
+            inputTokens: 0,
+            outputTokens: 0,
+            thinkingTokens: 0,
+          };
           byTask.push(usage);
           chat.callbacks = [new TokenCounter(usage)];
         }
@@ -88,13 +99,17 @@ export interface Cost {
   unpriced: string[];
 }
 
+/** Prices input, and the reply plus thinking as billed output (Gemini bills thinking as output). */
 export function estimateCost(usage: readonly TaskUsage[]): Cost {
   let usd = 0;
   const unpriced: string[] = [];
-  for (const { model, inputTokens, outputTokens } of usage) {
+  for (const { model, inputTokens, outputTokens, thinkingTokens } of usage) {
     const price = PRICES_PER_MILLION[model];
     if (!price) unpriced.push(model);
-    else usd += (inputTokens * price.input + outputTokens * price.output) / 1_000_000;
+    else {
+      usd +=
+        (inputTokens * price.input + (outputTokens + thinkingTokens) * price.output) / 1_000_000;
+    }
   }
   return { usd: unpriced.length > 0 ? null : usd, unpriced: [...new Set(unpriced)] };
 }
