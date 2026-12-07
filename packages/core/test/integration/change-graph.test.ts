@@ -276,6 +276,67 @@ describe('processChange', () => {
     });
   });
 
+  it('retries an update whose resulting article breaks the content limits (C3)', async () => {
+    const base = await currentVersion(testDb.db, 'kb-024');
+    const valid = editsReply({
+      find: KB024_STANDARD,
+      replace: '**Standard:** 1,000 actions per month',
+      reason: 'CHG-001',
+    });
+    const models = scriptChangeModels(
+      chg001Script({
+        drafts: {
+          'kb-024': [editsReply({ find: base.bodyMd, replace: ' ', reason: 'empties it' }), valid],
+        },
+      }),
+    );
+    const changeId = await insertFeedChange(testDb.db, 'CHG-001');
+
+    await processChange(createTestDeps({ db: testDb.db, models }), changeId);
+
+    const prompts = models.model('draft').calls.map(promptText);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain('The resulting article is invalid');
+    const [proposal] = await proposalsOf(testDb.db, changeId);
+    expect(proposal?.edits).toEqual(valid.edits);
+  });
+
+  it('drops a new article that breaks the content limits twice and records why', async () => {
+    const tooLong = {
+      title: 'x'.repeat(201),
+      category: 'Automations',
+      tags: ['automations'],
+      bodyMd: 'Body.',
+    };
+    const models = scriptChangeModels({
+      normalized: { ...normalizedFor('CHG-001'), changeType: 'new_feature' },
+      affected: {},
+      plan: [
+        {
+          type: 'create',
+          articleId: null,
+          title: 'Automation Run History',
+          category: 'Automations',
+          replacementArticleId: null,
+          changeQuote: 'Open it from Automate > Run history.',
+          rationale: 'No article covers run history.',
+        },
+      ],
+      drafts: { new: [tooLong] },
+    });
+    const changeId = await insertFeedChange(testDb.db, 'CHG-002');
+
+    const result = await processChange(createTestDeps({ db: testDb.db, models }), changeId);
+
+    expect(result.status).toBe('no_impact');
+    expect(result.droppedDrafts).toHaveLength(1);
+    expect(models.model('draft').calls).toHaveLength(2);
+    expect(await proposalsOf(testDb.db, changeId)).toHaveLength(0);
+    expect((await changeRow(changeId)).error).toMatch(
+      /Draft for a new article dropped: The resulting article is invalid:[\s\S]*title/,
+    );
+  });
+
   it('skips plan actions that name an article outside the candidates', async () => {
     const models = scriptChangeModels(
       chg001Script({ plan: [updateAction('kb-999', 'x'), updateAction('kb-024', 'x')] }),

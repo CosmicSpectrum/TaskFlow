@@ -1,5 +1,10 @@
 /**
  * Saving the change graph's results (D9): one transaction per change, idempotent on retry.
+ *
+ * Lock order (no deadlocks with `kb.acceptProposal`, which locks a proposal, then its article):
+ * change rows (own change, then the corrected one), then proposal rows, and never an article row.
+ * Accept never locks a change row, so the two can wait on each other's proposal rows but never in a
+ * cycle.
  */
 import { type DbExecutor, productChanges, proposalLessons, proposals } from '@kb/db';
 import { and, eq } from '@kb/db/orm';

@@ -13,6 +13,7 @@ import {
   ProposedContentSchema,
   type Trace,
 } from '@kb/shared';
+import { z } from 'zod';
 
 import type { CoreDeps } from '../deps.ts';
 import { type DraftForCompliance, checkCompliance } from '../lessons/index.ts';
@@ -219,18 +220,12 @@ async function draftOnce(
     );
     const applied = applyEdits(action.article.bodyMd, output.edits);
     attempt = applied.ok
-      ? {
-          ok: true,
-          draft: {
-            edits: output.edits,
-            proposed: {
-              title: action.article.title,
-              category: action.article.category,
-              tags: action.article.tags,
-              bodyMd: applied.body,
-            },
-          },
-        }
+      ? checkContent(output.edits, {
+          title: action.article.title,
+          category: action.article.category,
+          tags: action.article.tags,
+          bodyMd: applied.body,
+        })
       : { ok: false, error: applied.message };
   } else {
     const output = await trace.step(stepName, (s) =>
@@ -249,17 +244,25 @@ async function draftOnce(
           s.config,
         ),
     );
-    // Same limits as a manual edit (title length, tag count, …).
-    const parsed = ProposedContentSchema.safeParse(output);
-    attempt = parsed.success
-      ? { ok: true, draft: { edits: [], proposed: parsed.data } }
-      : { ok: false, error: `The article is invalid: ${parsed.error.message}` };
+    attempt = checkContent([], output);
   }
 
   await trace.step(stepName.replace(/^draft/, 'validate'), () =>
     attempt.ok ? { valid: true } : { valid: false, error: attempt.error },
   );
   return attempt;
+}
+
+/**
+ * The resulting content must meet the same limits as any article (title length, tag count, body
+ * size, …): the API serializes every proposal through `ProposedContentSchema`, so one invalid draft
+ * would break the whole review queue. A failure is handled like an edit error (C3).
+ */
+function checkContent(edits: ProposalEdit[], content: ProposedContent): DraftAttempt {
+  const parsed = ProposedContentSchema.safeParse(content);
+  return parsed.success
+    ? { ok: true, draft: { edits, proposed: parsed.data } }
+    : { ok: false, error: `The resulting article is invalid:\n${z.prettifyError(parsed.error)}` };
 }
 
 async function complianceStep(
