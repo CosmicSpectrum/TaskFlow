@@ -2,15 +2,21 @@
   "name": "@kb/eval",
   "version": "0.0.0",
   "private": true,
-  "description": "In-process answer evaluation. Filled in Wave 2.",
+  "description": "In-process answer evaluation (D12): `pnpm eval`. See README.md.",
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "eval": "node -e \"console.log('not implemented yet')\"",
+    "eval": "node --env-file-if-exists=../.env --conditions=@kb/source src/index.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@kb/core": "workspace:*"
+    "@kb/core": "workspace:*",
+    "@kb/db": "workspace:*",
+    "@kb/shared": "workspace:*",
+    "@langchain/core": "^1.5.2",
+    "csv-parse": "^7.0.3",
+    "yaml": "^2.9.1",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

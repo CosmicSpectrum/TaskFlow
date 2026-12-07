@@ -354,6 +354,24 @@ importers:
       '@kb/core':
         specifier: workspace:*
         version: link:../packages/core
+      '@kb/db':
+        specifier: workspace:*
+        version: link:../packages/db
+      '@kb/shared':
+        specifier: workspace:*
+        version: link:../packages/shared
+      '@langchain/core':
+        specifier: ^1.5.2
+        version: 1.5.2
+      csv-parse:
+        specifier: ^7.0.3
+        version: 7.0.3
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
