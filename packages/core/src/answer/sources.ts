@@ -30,6 +30,11 @@ export function toSource(hit: ChunkHit): Source {
  * Newest first (D7), so the model sees the latest facts first and can prefer them on a conflict.
  * The sort is stable: sources updated on the same day keep their retrieval order.
  */
-export function newestFirst(sources: readonly Source[]): Source[] {
+export function newestFirst<T extends Source>(sources: readonly T[]): T[] {
   return [...sources].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+}
+
+/** A source the grader found relevant, with the part of the question it answers. */
+export interface RelevantSource extends Source {
+  relevantTo: string | null;
 }

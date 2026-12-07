@@ -105,21 +105,24 @@ interface GapRow extends Record<string, unknown> {
 /**
  * GET /api/gaps (C9): declines for `not_covered` / `verification_failed`, plus partial answers (reason
  * `not_covered`, with their missing part). Off-topic and injection declines are not gaps. Grouped by
- * question (a follow-up by its standalone question, which reads without the conversation) and reason;
- * a partial answer shows the missing part of its latest asking. Most recently asked first.
+ * question, ignoring case and surrounding spaces (a follow-up by its standalone question, which reads
+ * without the conversation), and reason; each group shows the wording and missing part of its latest
+ * asking. Most recently asked first.
  */
 export async function listGaps(deps: Pick<CoreDeps, 'db'>): Promise<GapListResponse> {
+  const asked = sql`coalesce(${questions.standaloneQuestion}, ${questions.question})`;
+  const latestFirst = sql`ORDER BY ${questions.createdAt} DESC`;
   const result = await deps.db.execute<GapRow>(sql`
-    SELECT coalesce(${questions.standaloneQuestion}, ${questions.question}) AS question,
+    SELECT (array_agg(${asked} ${latestFirst}))[1] AS question,
            coalesce(${questions.declineReason}::text, 'not_covered') AS reason,
-           (array_agg(${questions.missingPart} ORDER BY ${questions.createdAt} DESC))[1] AS missing_part,
+           (array_agg(${questions.missingPart} ${latestFirst}))[1] AS missing_part,
            count(*)::int AS times_asked,
            max(${questions.createdAt}) AS last_asked_at
     FROM ${questions}
     WHERE (${questions.outcome} = 'declined'
            AND ${inArray(questions.declineReason, [...GAP_REASONS])})
        OR (${questions.outcome} = 'partial' AND ${questions.missingPart} IS NOT NULL)
-    GROUP BY 1, 2
+    GROUP BY lower(btrim(${asked})), reason
     ORDER BY last_asked_at DESC, question`);
   return {
     items: result.rows.map((row) => ({

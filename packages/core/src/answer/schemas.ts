@@ -37,22 +37,24 @@ export const GradeSchema = z.object({
 });
 export type Grade = z.infer<typeof GradeSchema>;
 
-/** Step `generate` (prompts/answer.ts). `verification_failed` is decided by code, never the model. */
+/**
+ * Step `generate` (prompts/answer.ts). Citations name a source by its number; code fills in the
+ * article and version, so the model never copies ids. `declined` always means "not covered": off-topic
+ * and injection are decided at grading, and `verification_failed` by code.
+ */
 export const AnswerDraftSchema = z.object({
   status: z.enum(['answered', 'partial', 'declined']),
   answer: z.string().describe('The answer with [n] citation markers; empty when declined.'),
   citations: z.array(
     z.object({
-      articleId: z.string(),
-      versionId: z.string(),
-      quote: z.string().describe('Copied word for word from the source.'),
+      source: z.number().int().min(1).describe('The source number, as given.'),
+      quote: z.string().describe('One passage copied exactly from that source.'),
     }),
   ),
   missingPart: z
     .string()
     .nullable()
     .describe('Partial answers: short phrase naming what the sources do not cover.'),
-  declineReason: z.enum(['not_covered', 'off_topic', 'injection']).nullable(),
 });
 export type AnswerDraft = z.infer<typeof AnswerDraftSchema>;
 

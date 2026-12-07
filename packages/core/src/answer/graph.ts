@@ -20,7 +20,7 @@ import {
   StandaloneQuestionSchema,
   VerdictSchema,
 } from './schemas.ts';
-import { type Source, newestFirst, toSource } from './sources.ts';
+import { type RelevantSource, type Source, newestFirst, toSource } from './sources.ts';
 
 /** Chunks retrieved per search (D7). */
 export const RETRIEVE_K = 8;
@@ -48,15 +48,20 @@ const AnswerState = Annotation.Root({
   searchQuery: Annotation<string>,
   searches: Annotation<number>,
   retrieved: Annotation<Source[]>,
-  relevant: Annotation<Source[]>,
+  /** Newest first: citation `source: n` is `relevant[n - 1]`. */
+  relevant: Annotation<RelevantSource[]>,
   drafts: Annotation<number>,
   draft: Annotation<AnswerDraft | null>,
-  /** Verification problems of the last draft, given to the next one. */
+  /** Why the last draft failed verification, given to the next one. */
   feedback: Annotation<string | null>,
   /** Set by the node that ends the run. */
   result: Annotation<AnswerResult | null>,
 });
 type State = typeof AnswerState.State;
+
+/** Used when the judge rejects a draft without naming a claim, so the feedback is never empty. */
+const GENERIC_JUDGE_FEEDBACK =
+  'Some claims are not supported by the cited quotes. State only what the quotes say.';
 
 function declined(reason: DeclineReason): AnswerResult {
   return {
@@ -68,11 +73,17 @@ function declined(reason: DeclineReason): AnswerResult {
   };
 }
 
-/** A verified draft as the final result. Every citation matches a source (checked by `checkDraft`). */
-function answered(draft: AnswerDraft, sources: readonly Source[]): AnswerResult {
+/** The source a citation names. `checkDraft` has already rejected numbers out of range. */
+function citedSource(sources: readonly RelevantSource[], n: number): RelevantSource {
+  const source = sources[n - 1];
+  if (!source) throw new Error(`citation names source ${n}, which does not exist`);
+  return source;
+}
+
+/** A verified draft as the final result: code fills in the article and version of each citation. */
+function answered(draft: AnswerDraft, sources: readonly RelevantSource[]): AnswerResult {
   const citations = draft.citations.map((citation, i): StoredCitation => {
-    const source = sources.find((s) => s.versionId === citation.versionId);
-    if (!source) throw new Error(`verified citation ${citation.versionId} has no source`);
+    const source = citedSource(sources, citation.source);
     return {
       n: i + 1,
       articleId: source.articleId,
@@ -94,23 +105,35 @@ function answered(draft: AnswerDraft, sources: readonly Source[]): AnswerResult 
   };
 }
 
+// --- Routes (conditional edges) ---------------------------------------------------------------
+
+/** Only a follow-up (a conversation with history) is rewritten into a standalone question. */
+function routeStart(state: State) {
+  return state.history.length > 0 ? 'rewrite' : 'retrieve';
+}
+
+/** Ended (off-topic, injection, or nothing relevant after the 2nd search), answer, or search again. */
+function afterGrade(state: State) {
+  if (state.result !== null) return END;
+  return state.relevant.length > 0 ? 'generate' : 'rewrite-search';
+}
+
+/** A draft the model declined ends the run; any other draft is verified. */
+function afterGenerate(state: State) {
+  return state.result !== null ? END : 'verify';
+}
+
+/** Verified or out of drafts ends the run; otherwise regenerate with the feedback. */
+function afterVerify(state: State) {
+  return state.result !== null ? END : 'generate';
+}
+
 /**
- * The answer graph (D3, D7) for one question:
- *
- * ```
- * START → [rewrite, only with history] → retrieve → grade ─┬─ relevant sources ──→ generate → verify
- *                                          ↑               ├─ nothing, 1st search → rewrite-search ─┐
- *                                          └───────────────┼────────────────────────────────────────┘
- *                                                          └─ nothing, 2nd search / off-topic / injection → END
- * verify ─┬─ passed → END                generate ─┬─ declined by the model → END
- *         ├─ failed, 1st draft → generate          └─ otherwise → verify
- *         └─ failed, 2nd draft → END (verification_failed)
- * ```
- *
- * Every node records a `TraceRecorder` step (latency, model, tokens, output). Only `rewrite` sees the
- * history; the other steps see the standalone question and the retrieved sources.
+ * The answer graph (D3, D7) for one question; diagram (Mermaid, from `drawMermaid()`) and routes in
+ * `./README.md`. Every node records a `TraceRecorder` step (latency, model, tokens, output). Only
+ * `rewrite` sees the history; the other steps see the standalone question and the retrieved sources.
  */
-function buildGraph(deps: CoreDeps, trace: TraceRecorder) {
+export function buildAnswerGraph(deps: CoreDeps, trace: TraceRecorder) {
   async function rewrite(state: State): Promise<Partial<State>> {
     const { standaloneQuestion } = await trace.step(
       'rewrite',
@@ -148,11 +171,9 @@ function buildGraph(deps: CoreDeps, trace: TraceRecorder) {
     return { retrieved: hits.map(toSource), searches: state.searches + 1 };
   }
 
+  // Runs even when retrieval found nothing: the question must still be classified, so an off-topic
+  // request or an injection is never recorded as a knowledge gap (C9).
   async function grade(state: State): Promise<Partial<State>> {
-    const searchesLeft = state.searches < MAX_SEARCHES;
-    if (state.retrieved.length === 0) {
-      return { relevant: [], result: searchesLeft ? null : declined('not_covered') };
-    }
     const graded = await trace.step('grade', (step) =>
       deps.models
         .chat('grade')
@@ -166,9 +187,15 @@ function buildGraph(deps: CoreDeps, trace: TraceRecorder) {
     if (graded.questionType !== 'support') {
       return { relevant: [], result: declined(graded.questionType) };
     }
-    const relevantNumbers = new Set(graded.grades.filter((g) => g.relevant).map((g) => g.source));
-    const relevant = state.retrieved.filter((_, i) => relevantNumbers.has(i + 1));
-    if (relevant.length === 0 && !searchesLeft) {
+    const relevantTo = new Map(
+      graded.grades.filter((g) => g.relevant).map((g) => [g.source, g.answers]),
+    );
+    const relevant = newestFirst(
+      state.retrieved
+        .map((source, i) => ({ ...source, relevantTo: relevantTo.get(i + 1) ?? null }))
+        .filter((_, i) => relevantTo.has(i + 1)),
+    );
+    if (relevant.length === 0 && state.searches >= MAX_SEARCHES) {
       return { relevant, result: declined('not_covered') };
     }
     return { relevant };
@@ -191,23 +218,23 @@ function buildGraph(deps: CoreDeps, trace: TraceRecorder) {
   }
 
   async function generate(state: State): Promise<Partial<State>> {
+    const retry =
+      state.draft !== null && state.feedback !== null
+        ? { draft: state.draft, feedback: state.feedback }
+        : null;
     const draft = await trace.step(`generate:${state.drafts + 1}`, (step) =>
       deps.models
         .chat('answer')
         .withStructuredOutput(AnswerDraftSchema)
         .invoke(
-          answerMessages({
-            question: state.standaloneQuestion,
-            sources: newestFirst(state.relevant),
-            feedback: state.feedback,
-          }),
+          answerMessages({ question: state.standaloneQuestion, sources: state.relevant, retry }),
           step.config,
         ),
     );
     const drafts = state.drafts + 1;
-    if (draft.status === 'declined') {
-      return { draft, drafts, result: declined(draft.declineReason ?? 'not_covered') };
-    }
+    // The answer model can only decline as "not covered": off-topic and injection are decided at
+    // grading, so it can never turn a gap into a non-gap.
+    if (draft.status === 'declined') return { draft, drafts, result: declined('not_covered') };
     return { draft, drafts };
   }
 
@@ -232,26 +259,34 @@ function buildGraph(deps: CoreDeps, trace: TraceRecorder) {
     let feedback = problems.join('\n');
     // The judge runs only on drafts whose quotes are real: a made-up quote is already a failure.
     if (problems.length === 0) {
+      const citations = draft.citations.map((c) => {
+        const source = citedSource(relevant, c.source);
+        return { articleId: source.articleId, updatedAt: source.updatedAt, quote: c.quote };
+      });
       const verdict = await trace.step('verify:judge', (step) =>
         deps.models
           .chat('verify')
           .withStructuredOutput(VerdictSchema)
-          .invoke(verifyMessages({ question: state.standaloneQuestion, draft }), step.config),
+          .invoke(
+            verifyMessages({ question: state.standaloneQuestion, answer: draft.answer, citations }),
+            step.config,
+          ),
       );
       if (verdict.supported && verdict.unsupportedClaims.length === 0) {
         return { feedback: null, result: answered(draft, relevant) };
       }
-      feedback = [
-        'These claims are not supported by the cited quotes:',
-        ...verdict.unsupportedClaims.map((claim) => `- ${claim}`),
-      ].join('\n');
+      feedback =
+        verdict.unsupportedClaims.length === 0
+          ? GENERIC_JUDGE_FEEDBACK
+          : [
+              'These claims are not supported by the cited quotes:',
+              ...verdict.unsupportedClaims.map((claim) => `- ${claim}`),
+            ].join('\n');
     }
 
     if (state.drafts >= MAX_DRAFTS) return { feedback, result: declined('verification_failed') };
     return { feedback };
   }
-
-  const ended = (state: State) => state.result !== null;
 
   return new StateGraph(AnswerState)
     .addNode('rewrite', rewrite)
@@ -260,23 +295,13 @@ function buildGraph(deps: CoreDeps, trace: TraceRecorder) {
     .addNode('rewrite-search', rewriteSearch)
     .addNode('generate', generate)
     .addNode('verify', verify)
-    .addConditionalEdges(START, (state) => (state.history.length > 0 ? 'rewrite' : 'retrieve'), [
-      'rewrite',
-      'retrieve',
-    ])
+    .addConditionalEdges(START, routeStart, ['rewrite', 'retrieve'])
     .addEdge('rewrite', 'retrieve')
     .addEdge('retrieve', 'grade')
-    .addConditionalEdges(
-      'grade',
-      (state) => {
-        if (ended(state)) return END;
-        return state.relevant.length > 0 ? 'generate' : 'rewrite-search';
-      },
-      ['generate', 'rewrite-search', END],
-    )
+    .addConditionalEdges('grade', afterGrade, ['generate', 'rewrite-search', END])
     .addEdge('rewrite-search', 'retrieve')
-    .addConditionalEdges('generate', (state) => (ended(state) ? END : 'verify'), ['verify', END])
-    .addConditionalEdges('verify', (state) => (ended(state) ? END : 'generate'), ['generate', END])
+    .addConditionalEdges('generate', afterGenerate, ['verify', END])
+    .addConditionalEdges('verify', afterVerify, ['generate', END])
     .compile({ name: 'answer-graph' });
 }
 
@@ -289,7 +314,7 @@ export async function runAnswerGraph(
   trace: TraceRecorder,
   input: { question: string; history: HistoryTurn[] },
 ): Promise<{ result: AnswerResult; standaloneQuestion: string }> {
-  const final = await buildGraph(deps, trace).invoke({
+  const final = await buildAnswerGraph(deps, trace).invoke({
     question: input.question,
     history: input.history,
     standaloneQuestion: input.question,

@@ -4,8 +4,8 @@
  * one call) → (≤ 1 query rewrite + re-retrieve when nothing relevant) → generate with citations (sources
  * newest first, with dates) → verify (deterministic quote check + LLM judge; ≤ 1 regeneration with
  * feedback) → answer / partial / decline + knowledge gap. Persists a `questions` row with the trace
- * (`TraceRecorder`). Only the rewrite step sees history. The graph itself: `graph.ts`; prompts, one per
- * file: `prompts/`.
+ * (`TraceRecorder`). Only the rewrite step sees history. The graph itself: `graph.ts` (diagram and
+ * routes: `README.md`); prompts, one per file: `prompts/`.
  */
 import { randomUUID } from 'node:crypto';
 
