@@ -15,6 +15,15 @@ export default defineConfig(({ mode }) => {
       // Bundle workspace packages (e.g. @kb/shared) straight from their TypeScript source.
       conditions: ['@kb/source', ...defaultClientConditions],
     },
+    build: {
+      rolldownOptions: {
+        treeshake: {
+          // @kb/shared's modules have no side effects, so unused ones are dropped. That keeps the
+          // server-only config schema (config.ts) out of the browser bundle.
+          moduleSideEffects: [{ test: /packages[\\/]shared[\\/]src/, sideEffects: false }],
+        },
+      },
+    },
     server: {
       proxy: {
         '/api': apiTarget,
