@@ -131,6 +131,28 @@ export function normalizedFor(externalId: FeedChangeId): NormalizedChange {
       correctsChangeId: 'CHG-001',
     };
   }
+  if (externalId === 'CHG-002') {
+    return {
+      ...base,
+      title: 'Automation Run History',
+      changeType: 'new_feature',
+      summary: 'Every board now has an Automation Run History that lists every automation run.',
+      facts: [
+        'Every board has an Automation Run History, opened from Automate > Run history.',
+        'It lists every automation run, including runs that failed or made no changes.',
+        'Failed runs can be retried with one click.',
+        'History is kept 30 days on Standard and 90 days on Pro and Enterprise.',
+      ],
+      plans: ['Standard', 'Pro', 'Enterprise'],
+      limitsChanged: [],
+      effectiveDates: [],
+      searchQueries: [
+        'history of automation runs',
+        'see every time an automation ran',
+        'automation activity log TaskFlow Automations',
+      ],
+    };
+  }
   return {
     ...base,
     title: 'Higher monthly automation limits',
