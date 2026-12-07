@@ -15,6 +15,11 @@ export const RRF_K = 60;
 export const DEFAULT_CHUNK_K = 8;
 /** Default number of articles returned to the change graph. */
 export const DEFAULT_ARTICLE_K = 10;
+/**
+ * pgvector's upper bound for `hnsw.ef_search`. An HNSW index scan returns at most ef_search rows
+ * (default 40), so each search raises it to its candidate count, capped here.
+ */
+export const MAX_EF_SEARCH = 1000;
 
 /** `hybrid`: vector + keyword. `keyword`: the query could not be embedded (no key, failure; C1). */
 export type RetrievalMode = 'hybrid' | 'keyword';
@@ -46,7 +51,7 @@ export interface ChunkSearchResult {
 export interface SearchChunksOptions {
   /** Chunks to return (default 8). */
   k?: number;
-  /** Candidates taken from each leg before fusion (default max(5k, 50)). */
+  /** Candidates taken from each leg before fusion (default max(5k, 50); vector leg ≤ 1000). */
   candidates?: number;
   /**
    * Precomputed query embedding. `undefined`: embed `query` now. `null`: keyword only.
@@ -195,11 +200,22 @@ export function hybridSearchSql(params: {
     LIMIT ${k}::int`;
 }
 
+/**
+ * Runs the hybrid query in its own transaction, so `SET LOCAL hnsw.ef_search` (via `set_config(…,
+ * true)`) applies to this query only: without it the vector leg silently stops at 40 candidates.
+ */
 async function runHybrid(
   db: DbExecutor,
   params: Parameters<typeof hybridSearchSql>[0],
 ): Promise<ChunkHit[]> {
-  const result = await db.execute<HitRow>(hybridSearchSql(params));
+  if (!Number.isSafeInteger(params.candidates) || params.candidates < 1) {
+    throw new RangeError(`candidates must be a positive integer, got ${params.candidates}`);
+  }
+  const efSearch = Math.min(params.candidates, MAX_EF_SEARCH);
+  const result = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT set_config('hnsw.ef_search', ${String(efSearch)}, true)`);
+    return tx.execute<HitRow>(hybridSearchSql(params));
+  });
   return result.rows.map((row) => ({
     chunkId: row.chunk_id,
     articleId: row.article_id,

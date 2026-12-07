@@ -1,4 +1,4 @@
-import { articleChunks, articleVersions, seedArticles } from '@kb/db';
+import { articleChunks, articleVersions, articles, createDb, seedArticles } from '@kb/db';
 import { eq, sql } from '@kb/db/orm';
 import { type TestDatabase, startTestDatabase } from '@kb/db/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -227,5 +227,44 @@ describe('searchArticles', () => {
     ]);
     expect(result.mode).toBe('keyword');
     expect(ids(result.hits)).toContain('kb-024');
+  });
+});
+
+describe('vector leg size', () => {
+  it('returns more candidates than the HNSW default ef_search (40)', async () => {
+    const [kb001] = await testDb.db
+      .select({ versionId: articles.currentVersionId })
+      .from(articles)
+      .where(eq(articles.id, 'kb-001'));
+    const versionId = kb001?.versionId;
+    if (!versionId) throw new Error('seed missing');
+    // ~90 embedded chunks: the seeded ones plus 60 extra chunks of kb-001.
+    const extra = Array.from({ length: 60 }, (_, i) => ({
+      articleId: 'kb-001',
+      versionId,
+      ordinal: i + 1,
+      title: 'What is a board?',
+      content: `extra chunk ${i}`,
+      embedding: hashEmbedding(`extra chunk ${i}`),
+    }));
+    await testDb.db.insert(articleChunks).values(extra);
+
+    // On a table this small the planner prefers a sequential scan; force the HNSW index scan.
+    const url = new URL(testDb.url);
+    url.searchParams.set('options', '-c enable_seqscan=off');
+    const indexOnlyDb = createDb(url.toString(), { max: 1 });
+    try {
+      const { hits } = await searchChunks({ ...deps, db: indexOnlyDb }, 'zzzunmatchedterm', {
+        queryEmbedding: hashEmbedding('extra chunk 0'),
+        k: 60,
+        candidates: 60,
+      });
+      // HNSW is approximate, so not exactly 60, but no longer capped at 40.
+      expect(hits.length).toBeGreaterThan(55);
+      expect(hits.every((h) => h.vectorRank !== null)).toBe(true);
+    } finally {
+      await indexOnlyDb.$client.end();
+      await testDb.db.delete(articleChunks).where(sql`${articleChunks.ordinal} > 0`);
+    }
   });
 });

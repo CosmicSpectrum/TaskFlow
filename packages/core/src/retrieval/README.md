@@ -3,7 +3,9 @@
 One parameterized SQL query (`hybridSearchSql`) per search:
 
 1. **Vector leg** — `embedding <=> :query` (pgvector cosine distance, HNSW index), top N candidates.
-   Skipped when the query has no embedding.
+   Skipped when the query has no embedding. An HNSW scan returns at most `hnsw.ef_search` rows
+   (default 40), so the query runs in a transaction that sets it to N for that query only
+   (`set_config('hnsw.ef_search', N, true)`, the parameterized form of `SET LOCAL`; capped at 1000).
 2. **Keyword leg** — `websearch_to_tsquery('english', :text)` on the generated `tsv` column (GIN index),
    ranked by `ts_rank_cd`, top N candidates. The parsed query's ANDs are turned into ORs, so a
    natural-language question matches articles containing only some of its terms; cover-density ranking
