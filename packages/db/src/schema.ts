@@ -77,8 +77,9 @@ const id = () => uuid('id').primaryKey().defaultRandom();
 
 /**
  * One row per article. Insert order (circular FK): article with `current_version_id` NULL → version →
- * set the pointer. Every later write locks this row (`SELECT … FOR UPDATE`), checks the pointer still
- * equals its base version (else 409 OUTDATED), then inserts the next version and moves the pointer.
+ * set the pointer. Every later write locks this row (`SELECT … FOR NO KEY UPDATE`), checks the pointer
+ * still equals its base version (else 409 OUTDATED), then inserts the next version and moves the
+ * pointer.
  */
 export const articles = pgTable('articles', {
   id: text('id').primaryKey(),

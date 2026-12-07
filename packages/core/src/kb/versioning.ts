@@ -1,15 +1,26 @@
-import { type DbExecutor, articleVersions, articles } from '@kb/db';
+import {
+  type ArticleVersionRow,
+  type DbExecutor,
+  type DbTransaction,
+  articleVersions,
+  articles,
+} from '@kb/db';
 import { eq } from '@kb/db/orm';
 
+import type { CoreDeps } from '../deps.ts';
 import { NotFoundError, OutdatedError } from '../errors.ts';
+import { prepareChunks, replaceChunks } from '../indexing/index.ts';
+import { JOBS } from '../queue/jobs.ts';
 
 /** The constraint a second writer of the same version number hits (docs/data-model.md). */
 const VERSION_NO_UNIQUE = 'article_versions_article_id_version_no_unique';
 
 /**
  * First statement of every versioned write of an existing article (D6), inside its transaction.
- * `SELECT … FOR UPDATE` locks the article row, so concurrent writers of the same article queue here;
- * then the optimistic check: the current version must still be `baseVersionId`.
+ * `SELECT … FOR NO KEY UPDATE` locks the article row, so concurrent writers of the same article queue
+ * here; then the optimistic check: the current version must still be `baseVersionId`. Not
+ * `FOR UPDATE`: that would also block inserts that only reference the article by foreign key
+ * (proposals), which can deadlock with the change graph.
  * Returns the number the new version gets (current + 1).
  * @throws NotFoundError when the article does not exist.
  * @throws OutdatedError when the current version is no longer `baseVersionId` (409).
@@ -24,10 +35,10 @@ export async function lockArticleForWrite(
     .select({ currentVersionId: articles.currentVersionId })
     .from(articles)
     .where(eq(articles.id, articleId))
-    .for('update');
+    .for('no key update');
   if (!article?.currentVersionId) throw new NotFoundError('article', articleId);
 
-  const current = await versionRef(tx, article.currentVersionId);
+  const current = await loadVersionRef(tx, article.currentVersionId);
   if (current.id !== baseVersionId) {
     throw new OutdatedError(articleId, {
       baseVersionId,
@@ -36,6 +47,45 @@ export async function lockArticleForWrite(
     });
   }
   return current.versionNo + 1;
+}
+
+/** Everything the caller decides about a new version; the id and timestamp are assigned here. */
+export type VersionToPublish = Omit<
+  ArticleVersionRow,
+  'id' | 'createdAt' | 'proposalId' | 'rolledBackFromVersionId'
+> &
+  Partial<Pick<ArticleVersionRow, 'proposalId' | 'rolledBackFromVersionId'>>;
+
+/** The article content of a version row: what a new version can copy from it. */
+export function articleContentFrom(version: ArticleVersionRow) {
+  const { title, category, tags, url, bodyMd, status } = version;
+  return { title, category, tags, url, bodyMd, status };
+}
+
+/**
+ * Second half of every versioned write, in the same transaction as the lock: append the version, move
+ * the pointer, swap the chunks, queue their embedding. The new content is keyword-searchable on
+ * commit; no embedding call happens here (C14). Returns the new version id.
+ */
+export async function publishVersion(
+  deps: Pick<CoreDeps, 'clock' | 'queue'>,
+  tx: DbTransaction,
+  version: VersionToPublish,
+): Promise<string> {
+  const [inserted] = await tx
+    .insert(articleVersions)
+    .values({ ...version, createdAt: deps.clock.now() })
+    .returning({ id: articleVersions.id });
+  if (!inserted) throw new Error(`no version inserted for ${version.articleId}`);
+
+  await tx
+    .update(articles)
+    .set({ currentVersionId: inserted.id })
+    .where(eq(articles.id, version.articleId));
+  await replaceChunks(tx, version.articleId, inserted.id, await prepareChunks(version));
+  // `executor` puts the job in this transaction: no version without its job, no job without it.
+  await deps.queue.enqueue(JOBS.backfillEmbeddings, {}, { executor: tx });
+  return inserted.id;
 }
 
 /**
@@ -56,7 +106,7 @@ export async function toOutdatedOnVersionConflict(
     .from(articles)
     .where(eq(articles.id, articleId));
   if (!article?.currentVersionId) return error;
-  const current = await versionRef(db, article.currentVersionId);
+  const current = await loadVersionRef(db, article.currentVersionId);
   return new OutdatedError(articleId, {
     baseVersionId,
     currentVersionId: current.id,
@@ -64,7 +114,7 @@ export async function toOutdatedOnVersionConflict(
   });
 }
 
-async function versionRef(db: DbExecutor, versionId: string) {
+async function loadVersionRef(db: DbExecutor, versionId: string) {
   const [version] = await db
     .select({ id: articleVersions.id, versionNo: articleVersions.versionNo })
     .from(articleVersions)
