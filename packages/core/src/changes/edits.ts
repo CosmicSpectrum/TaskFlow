@@ -40,7 +40,7 @@ export function findOccurrences(haystack: string, needle: string): number[] {
   return positions;
 }
 
-function quote(text: string): string {
+function quoteForMessage(text: string): string {
   const oneLine = text.replace(/\s+/g, ' ');
   return JSON.stringify(oneLine.length > 80 ? `${oneLine.slice(0, 77)}...` : oneLine);
 }
@@ -72,7 +72,7 @@ export function applyEdits(body: string, edits: readonly ProposalEdit[]): ApplyE
         kind: 'no_match',
         find: edit.find,
         matches: 0,
-        message: `${label}: find text ${quote(edit.find)} has no match in the base version; copy the text exactly as it appears`,
+        message: `${label}: find text ${quoteForMessage(edit.find)} has no match in the base version; copy the text exactly as it appears`,
       });
       return;
     }
@@ -82,7 +82,7 @@ export function applyEdits(body: string, edits: readonly ProposalEdit[]): ApplyE
         kind: 'multiple_matches',
         find: edit.find,
         matches: occurrences.length,
-        message: `${label}: find text ${quote(edit.find)} has ${occurrences.length} matches in the base version; include more surrounding text so it matches exactly once`,
+        message: `${label}: find text ${quoteForMessage(edit.find)} has ${occurrences.length} matches in the base version; include more surrounding text so it matches exactly once`,
       });
       return;
     }
