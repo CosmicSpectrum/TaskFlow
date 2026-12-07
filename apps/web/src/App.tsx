@@ -1,11 +1,11 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { App as AntApp, ConfigProvider, Result } from 'antd';
-import { lazy, useEffect, useState } from 'react';
+import { lazy, useState } from 'react';
 import { Link, RouterProvider, createBrowserRouter } from 'react-router';
 
 import { createQueryClient } from './api/queries.ts';
 import { Shell } from './components/Shell.tsx';
-import { PreferencesProvider, usePreferences } from './lib/preferences.tsx';
+import { PreferencesProvider } from './lib/preferences.tsx';
 import { ArticlePage } from './pages/ArticlePage.tsx';
 import { AskPage } from './pages/AskPage.tsx';
 import { ChangesPage } from './pages/ChangesPage.tsx';
@@ -13,7 +13,7 @@ import { GapsPage } from './pages/GapsPage.tsx';
 import { LibraryPage } from './pages/LibraryPage.tsx';
 import { RegenerationProvider } from './pages/review/regeneration.tsx';
 import { ReviewPage } from './pages/review/ReviewPage.tsx';
-import { themes } from './theme.ts';
+import { theme } from './theme.ts';
 
 // The two pages that need the Markdown editor or the diff history load on demand.
 const EditorPage = lazy(() => import('./pages/EditorPage.tsx'));
@@ -40,12 +40,8 @@ const router = createBrowserRouter([
 ]);
 
 function Themed() {
-  const { mode } = usePreferences();
-  useEffect(() => {
-    document.documentElement.dataset.theme = mode;
-  }, [mode]);
   return (
-    <ConfigProvider theme={themes[mode]}>
+    <ConfigProvider theme={theme}>
       {/* antd's App root carries the CSS variables our own styles use. */}
       <AntApp className="kb-app">
         <RouterProvider router={router} />

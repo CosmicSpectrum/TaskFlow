@@ -1,7 +1,6 @@
 import { BulbFilled, ClockCircleOutlined, EditOutlined, WarningOutlined } from '@ant-design/icons';
 import type { Proposal } from '@kb/shared';
 import { Tag } from 'antd';
-import { useEffect, useRef } from 'react';
 
 import { StatusTag, TypeTag } from '../../components/Tags.tsx';
 import { plural, timeAgo } from '../../lib/format.ts';
@@ -14,33 +13,16 @@ function editSummary({ type, edits }: Proposal): string {
 
 interface ProposalCardProps {
   proposal: Proposal;
-  selected: boolean;
   onOpen: () => void;
 }
 
-export function ProposalCard({ proposal, selected, onOpen }: ProposalCardProps) {
-  const ref = useRef<HTMLButtonElement>(null);
+export function ProposalCard({ proposal, onOpen }: ProposalCardProps) {
   const { type, status, isOutdated, article, proposed, rationale, appliedLessons } = proposal;
-
-  useEffect(() => {
-    if (!selected) return;
-    ref.current?.scrollIntoView({ block: 'nearest' });
-    // If a card has focus, move it with J/K so Enter opens the highlighted one.
-    if (document.activeElement?.classList.contains('kb-proposal')) ref.current?.focus();
-  }, [selected]);
 
   return (
     <button
-      ref={ref}
       type="button"
-      aria-current={selected || undefined}
-      className={[
-        'kb-card kb-proposal',
-        selected && 'selected',
-        status === 'superseded' && 'superseded',
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      className={status === 'superseded' ? 'kb-card kb-proposal superseded' : 'kb-card kb-proposal'}
       onClick={onOpen}
     >
       <span className="type">

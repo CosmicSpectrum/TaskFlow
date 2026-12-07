@@ -43,7 +43,8 @@ const open = (id: string) =>
   );
 
 const button = (name: RegExp) => screen.getByRole<HTMLButtonElement>('button', { name });
-const acceptButton = () => button(/accept A$/i);
+const acceptButton = () => button(/check accept$/i);
+const rejectButton = () => button(/close reject$/i);
 
 describe('proposal drawer states', () => {
   it('pending: shows each edit with its reason and all actions', async () => {
@@ -52,7 +53,7 @@ describe('proposal drawer states', () => {
     expect(screen.getAllByText('Why this edit')).toHaveLength(2);
     expect(acceptButton().disabled).toBe(false);
     expect(button(/edit & accept/i).disabled).toBe(false);
-    expect(button(/reject R/i).disabled).toBe(false);
+    expect(rejectButton().disabled).toBe(false);
   });
 
   it('outdated: warns, blocks accepting and offers to regenerate', async () => {
@@ -60,11 +61,8 @@ describe('proposal drawer states', () => {
     await screen.findByText('This article changed after the proposal was drafted');
     expect(acceptButton().disabled).toBe(true);
     expect(button(/edit & accept/i).disabled).toBe(true);
-    expect(button(/reject R/i).disabled).toBe(false);
+    expect(rejectButton().disabled).toBe(false);
     expect(button(/regenerate against latest/i).disabled).toBe(false);
-
-    fireEvent.keyDown(document.body, { key: 'a' });
-    expect(sent).toEqual([]);
   });
 
   it('superseded: names the correction and disables every action', async () => {
@@ -72,7 +70,7 @@ describe('proposal drawer states', () => {
     await screen.findByText('Superseded by CHG-004 (a correction)');
     expect(acceptButton().disabled).toBe(true);
     expect(button(/edit & accept/i).disabled).toBe(true);
-    expect(button(/reject R/i).disabled).toBe(true);
+    expect(rejectButton().disabled).toBe(true);
   });
 
   it.each([
@@ -92,27 +90,18 @@ describe('proposal drawer states', () => {
 });
 
 describe('proposal drawer actions', () => {
-  it('A accepts and the drawer turns read-only', async () => {
+  it('accept publishes and the drawer turns read-only', async () => {
     open(PENDING);
     await screen.findByText(/What changes/);
-    fireEvent.keyDown(document.body, { key: 'a' });
+    fireEvent.click(acceptButton());
     await screen.findByText(/Accepted by Dana/);
     expect(sent[0]!.url).toBe(`/api/proposals/${PENDING}/accept`);
   });
 
-  it('ignores shortcuts combined with Cmd or Ctrl', async () => {
+  it('reject asks for an optional reason', async () => {
     open(PENDING);
     await screen.findByText(/What changes/);
-    fireEvent.keyDown(document.body, { key: 'a', metaKey: true });
-    fireEvent.keyDown(document.body, { key: 'r', ctrlKey: true });
-    expect(sent).toEqual([]);
-    expect(screen.queryByText('Reject this proposal?')).toBeNull();
-  });
-
-  it('R opens the reject dialog; the reason is optional', async () => {
-    open(PENDING);
-    await screen.findByText(/What changes/);
-    fireEvent.keyDown(document.body, { key: 'r' });
+    fireEvent.click(rejectButton());
     fireEvent.click(await screen.findByRole('button', { name: 'Reject proposal' }));
     await screen.findByText(/Rejected by Dana/);
     expect(JSON.parse(sent[0]!.body)).toEqual({ reviewer: 'Dana', reason: '' });
@@ -127,7 +116,7 @@ describe('proposal drawer actions', () => {
     expect(JSON.parse(sent[0]!.body)).toEqual({ reviewer: 'Dana' });
   });
 
-  it('edit & accept sends the reviewer’s text and updates the live diff', async () => {
+  it('edit & accept sends the reviewer’s text; the agent diff stays as proposed', async () => {
     open(PENDING);
     await screen.findByText(/What changes/);
     fireEvent.click(button(/edit & accept/i));
@@ -135,8 +124,8 @@ describe('proposal drawer actions', () => {
       name: 'Article Markdown',
     });
     fireEvent.change(editor, { target: { value: `${editor.value}\n\nStarts December 1.` } });
-    await screen.findByText(/Live diff · 3 edits/);
-    expect(screen.getByText(/Your edit/)).toBeDefined();
+    expect(screen.getByText('What the agent proposed')).toBeDefined();
+    expect(screen.getAllByText('Why this edit')).toHaveLength(2);
 
     fireEvent.click(button(/accept edited version/i));
     await screen.findByText(/Edited and accepted by Dana/);

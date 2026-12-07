@@ -7,24 +7,23 @@ import {
   UndoOutlined,
 } from '@ant-design/icons';
 import type { ArticleDetail } from '@kb/shared';
-import { App, Breadcrumb, Button, Descriptions, Skeleton, Space, Tag } from 'antd';
+import { Alert, App, Breadcrumb, Button, Descriptions, Skeleton, Space, Tag } from 'antd';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { useArchiveArticle, useArticle, useRollbackArticle, useVersions } from '../api/queries.ts';
-import { ActionAlert } from '../components/ActionAlert.tsx';
 import { Markdown } from '../components/Markdown.tsx';
 import { LoadError, Page } from '../components/Page.tsx';
 import { CategoryTag, VersionSourceTag } from '../components/Tags.tsx';
 import { formatDate, plural } from '../lib/format.ts';
 import { useReviewer } from '../lib/preferences.tsx';
 import { normalizeQuote } from '../lib/rehype.ts';
-import { useBreakpoint } from '../lib/useBreakpoint.ts';
 
 /** Shown when the page was opened from a citation of a version that is no longer current (D7). */
 function CitationNotice({ article, quote, cited }: CitationProps) {
   const stillThere = normalizeQuote(article.bodyMd).includes(normalizeQuote(quote));
   return (
-    <ActionAlert
+    <Alert
+      showIcon
       type="info"
       icon={<InfoCircleFilled />}
       title="This article was updated after the answer that cited it"
@@ -82,7 +81,8 @@ function ArchivedBanner({ article }: { article: ArticleDetail }) {
   };
 
   return (
-    <ActionAlert
+    <Alert
+      showIcon
       type="warning"
       icon={<InboxOutlined />}
       title="This article is archived"
@@ -146,7 +146,6 @@ export function ArticlePage() {
   const [params] = useSearchParams();
   const quote = params.get('quote');
   const cited = params.get('version');
-  const breakpoint = useBreakpoint();
   const query = useArticle(id);
   const article = query.data;
 
@@ -190,7 +189,8 @@ export function ArticlePage() {
       )}
       {article.status === 'archived' && <ArchivedBanner article={article} />}
       {article.pendingProposals > 0 && (
-        <ActionAlert
+        <Alert
+          showIcon
           type="info"
           title={`${plural(article.pendingProposals, 'pending proposal')} for this article`}
           action={
@@ -203,7 +203,7 @@ export function ArticlePage() {
       <div className="kb-card pad">
         <Descriptions
           size="small"
-          column={breakpoint === 'mobile' ? 1 : breakpoint === 'tablet' ? 2 : 3}
+          column={{ xs: 1, md: 2, xl: 3 }}
           items={[
             {
               key: 'category',

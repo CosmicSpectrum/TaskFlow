@@ -17,9 +17,7 @@ import { contentProblem } from '../../components/ContentFields.tsx';
 import { LoadError } from '../../components/Page.tsx';
 import { StatusTag, TypeTag } from '../../components/Tags.tsx';
 import { changeLabel } from '../../lib/format.ts';
-import { usePreferences, useReviewer } from '../../lib/preferences.tsx';
-import { useBreakpoint } from '../../lib/useBreakpoint.ts';
-import { useHotkeys } from '../../lib/useHotkeys.ts';
+import { useReviewer } from '../../lib/preferences.tsx';
 import { EditAndAccept } from './EditAndAccept.tsx';
 import { PhaseBanner } from './PhaseBanner.tsx';
 import { ProposalContent } from './ProposalContent.tsx';
@@ -32,6 +30,8 @@ import {
 } from './proposalState.ts';
 import { useRegenerationStore } from './regeneration.tsx';
 import { useRegeneration } from './useRegeneration.ts';
+
+const WIDTH = 'min(920px, 100%)';
 
 function titleOf({ type, article, proposed }: Proposal): string {
   const verb = { create: 'Create', update: 'Update', archive: 'Archive' }[type];
@@ -65,24 +65,13 @@ function Header({ proposal }: { proposal: Proposal }) {
 
 interface DrawerContentProps {
   proposal: Proposal;
-  width: number | string;
   onClose: () => void;
-  /** Open with the reject dialog showing (R pressed in the queue). */
-  startRejecting: boolean;
   notice: string | null;
 }
 
 /** Everything that depends on one loaded proposal; remounted when another one is opened. */
-function ProposalDrawerContent({
-  proposal,
-  width,
-  onClose,
-  startRejecting,
-  notice,
-}: DrawerContentProps) {
+function ProposalDrawerContent({ proposal, onClose, notice }: DrawerContentProps) {
   const reviewer = useReviewer();
-  // No shortcuts while the first-visit name dialog is up.
-  const named = usePreferences().reviewer !== null;
   const navigate = useNavigate();
   const { message } = App.useApp();
   const llmConfigured = useStatus().data?.llmConfigured !== false;
@@ -105,7 +94,7 @@ function ProposalDrawerContent({
   const actions = reviewActions(proposal.type, phase, llmConfigured);
   const [edited, setEdited] = useState<ProposedContent | null>(null);
   const [note, setNote] = useState('');
-  const [rejecting, setRejecting] = useState(startRejecting && actions.reject);
+  const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
 
   // Edit mode closes by itself if the proposal stops being acceptable while open.
@@ -138,18 +127,6 @@ function ProposalDrawerContent({
         onError: () => setRejecting(false),
       },
     );
-
-  useHotkeys(
-    {
-      a: () => {
-        if (actions.accept && !busy) publish();
-      },
-      r: () => {
-        if (actions.reject && !busy) setRejecting(true);
-      },
-    },
-    named && !editing && !rejecting,
-  );
 
   const footer =
     phase === 'accepted' || phase === 'rejected' ? null : editing ? (
@@ -184,7 +161,7 @@ function ProposalDrawerContent({
           disabled={!actions.reject || busy}
           onClick={() => setRejecting(true)}
         >
-          Reject <kbd>R</kbd>
+          Reject
         </Button>
         {proposal.type !== 'archive' && (
           <Button
@@ -202,7 +179,7 @@ function ProposalDrawerContent({
           disabled={!actions.accept || busy}
           onClick={() => publish()}
         >
-          Accept <kbd>A</kbd>
+          Accept
         </Button>
       </div>
     );
@@ -210,7 +187,7 @@ function ProposalDrawerContent({
   return (
     <Drawer
       open
-      size={width}
+      size={WIDTH}
       onClose={onClose}
       // Esc or a stray click outside must not throw away the reviewer's edits.
       keyboard={!editing}
@@ -291,18 +268,10 @@ function ProposalDrawerContent({
 interface ProposalDrawerProps {
   id: string;
   onClose: () => void;
-  startRejecting?: boolean;
   notice?: string | null;
 }
 
-export function ProposalDrawer({
-  id,
-  onClose,
-  startRejecting = false,
-  notice = null,
-}: ProposalDrawerProps) {
-  const breakpoint = useBreakpoint();
-  const width = breakpoint === 'mobile' ? '100%' : breakpoint === 'tablet' ? 760 : 920;
+export function ProposalDrawer({ id, onClose, notice = null }: ProposalDrawerProps) {
   const { entries } = useRegenerationStore();
   const query = useProposal(id, { fastPoll: entries[id]?.error === null });
   // The queue already has everything but the trace, so show that while the detail loads.
@@ -311,7 +280,7 @@ export function ProposalDrawer({
 
   if (!proposal) {
     return (
-      <Drawer open size={width} onClose={onClose} title="Proposal">
+      <Drawer open size={WIDTH} onClose={onClose} title="Proposal">
         {query.isError ? (
           <LoadError error={query.error} onRetry={() => void query.refetch()} />
         ) : (
@@ -320,14 +289,5 @@ export function ProposalDrawer({
       </Drawer>
     );
   }
-  return (
-    <ProposalDrawerContent
-      key={id}
-      proposal={proposal}
-      width={width}
-      onClose={onClose}
-      startRejecting={startRejecting}
-      notice={notice}
-    />
-  );
+  return <ProposalDrawerContent key={id} proposal={proposal} onClose={onClose} notice={notice} />;
 }

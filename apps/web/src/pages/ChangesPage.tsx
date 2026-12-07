@@ -64,15 +64,7 @@ function proposalTotal({ proposalCounts: c }: ProductChange): number {
   return c.pending + c.accepted + c.rejected + c.superseded;
 }
 
-function ChangeCard({
-  change,
-  arrived,
-  focused,
-}: {
-  change: ProductChange;
-  arrived: boolean;
-  focused: boolean;
-}) {
+function ChangeCard({ change, focused }: { change: ProductChange; focused: boolean }) {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView({ block: 'center' });
@@ -82,9 +74,7 @@ function ChangeCard({
   return (
     <article
       ref={ref}
-      className={['kb-card pad kb-change', arrived && 'arrived', focused && 'selected']
-        .filter(Boolean)
-        .join(' ')}
+      className={focused ? 'kb-card pad kb-change selected' : 'kb-card pad kb-change'}
     >
       <div className="kb-between">
         <div className="kb-meta">
@@ -115,7 +105,6 @@ function ChangeCard({
 
       {change.status === 'processing' && (
         <div className="kb-working">
-          <div className="kb-shimmer" />
           <LoadingOutlined /> Finding affected articles and drafting edits…
         </div>
       )}
@@ -154,10 +143,6 @@ export function ChangesPage() {
   const focused = params.get('change');
   const items = query.data?.items ?? [];
 
-  // Everything in the first response was already there; later ids slide in with a highlight.
-  const [baseline, setBaseline] = useState<ReadonlySet<string> | null>(null);
-  if (query.data && !baseline) setBaseline(new Set(query.data.items.map((item) => item.id)));
-
   return (
     <Page
       title="Changes"
@@ -182,12 +167,7 @@ export function ChangesPage() {
       ) : (
         <div aria-live="polite">
           {items.map((change) => (
-            <ChangeCard
-              key={change.id}
-              change={change}
-              arrived={baseline !== null && !baseline.has(change.id)}
-              focused={focused === change.id}
-            />
+            <ChangeCard key={change.id} change={change} focused={focused === change.id} />
           ))}
         </div>
       )}

@@ -7,7 +7,7 @@ import {
   LIMITS,
   type VersionStatus,
 } from '@kb/shared';
-import { Badge, Button, Input, Pagination, Select, Skeleton, Table, Tag } from 'antd';
+import { Badge, Button, Input, Select, Skeleton, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -17,7 +17,6 @@ import { EmptyState } from '../components/Brand.tsx';
 import { LoadError, Page } from '../components/Page.tsx';
 import { CategoryTag } from '../components/Tags.tsx';
 import { formatDate, plural } from '../lib/format.ts';
-import { useBreakpoint } from '../lib/useBreakpoint.ts';
 
 const SUGGESTIONS = [
   'What’s the monthly automation limit on the Standard plan?',
@@ -91,7 +90,6 @@ function StatusCell({ article }: { article: ArticleSummary }) {
 }
 
 export function LibraryPage() {
-  const breakpoint = useBreakpoint();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const llmConfigured = useStatus().data?.llmConfigured !== false;
@@ -149,38 +147,26 @@ export function LibraryPage() {
       width: 150,
       render: (_, article) => <CategoryTag category={article.category} />,
     },
-    ...(breakpoint === 'desktop'
-      ? [
-          {
-            title: 'Tags',
-            width: 230,
-            render: (_: unknown, article: ArticleSummary) => (
-              <>
-                {article.tags.slice(0, 3).map((tag) => (
-                  <Tag key={tag} variant="filled">
-                    {tag}
-                  </Tag>
-                ))}
-                {article.tags.length > 3 && (
-                  <span className="kb-muted">+{article.tags.length - 3}</span>
-                )}
-              </>
-            ),
-          },
-        ]
-      : []),
+    {
+      title: 'Tags',
+      width: 230,
+      render: (_, article) => (
+        <>
+          {article.tags.slice(0, 3).map((tag) => (
+            <Tag key={tag} variant="filled">
+              {tag}
+            </Tag>
+          ))}
+          {article.tags.length > 3 && <span className="kb-muted">+{article.tags.length - 3}</span>}
+        </>
+      ),
+    },
     { title: 'Updated', width: 130, render: (_, article) => formatDate(article.updatedAt) },
-    ...(breakpoint === 'desktop'
-      ? [
-          {
-            title: 'Version',
-            width: 90,
-            render: (_: unknown, article: ArticleSummary) => (
-              <span className="kb-mono">v{article.currentVersion.versionNo}</span>
-            ),
-          },
-        ]
-      : []),
+    {
+      title: 'Version',
+      width: 90,
+      render: (_, article) => <span className="kb-mono">v{article.currentVersion.versionNo}</span>,
+    },
     { title: 'Status', width: 170, render: (_, article) => <StatusCell article={article} /> },
   ];
 
@@ -268,27 +254,6 @@ export function LibraryPage() {
               'Try fewer words or clear the filters. If you’re after an answer rather than an article, ask Knowledge Brain.'}
           </EmptyState>
         </div>
-      ) : breakpoint === 'mobile' ? (
-        <>
-          <div className="kb-card">
-            {items.map((article) => (
-              <div key={article.id} className="kb-list-row">
-                <Link to={`/articles/${article.id}`} className="kb-strong">
-                  {article.title}
-                </Link>
-                <div className="kb-meta">
-                  <CategoryTag category={article.category} />
-                  <span className="kb-id">
-                    {article.id} · v{article.currentVersion.versionNo}
-                  </span>
-                  <PendingLink article={article} />
-                </div>
-                <div className="kb-muted">Updated {formatDate(article.updatedAt)}</div>
-              </div>
-            ))}
-          </div>
-          <Pagination {...pagination} className="kb-pagination" size="small" />
-        </>
       ) : (
         <div className="kb-card clip">
           <Table
@@ -296,6 +261,7 @@ export function LibraryPage() {
             columns={columns}
             dataSource={items}
             pagination={pagination}
+            scroll={{ x: 1050 }}
             onRow={(article) => ({
               onClick: () => void navigate(`/articles/${article.id}`),
               className: 'kb-clickable',

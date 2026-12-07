@@ -10,13 +10,12 @@ import {
 } from '@ant-design/icons';
 import { type AskResponse, type Conversation, LIMITS } from '@kb/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { Button, Input, Progress, Skeleton } from 'antd';
+import { Alert, Button, Input, Progress, Skeleton } from 'antd';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 
 import { type ApiError, retryAfterSeconds } from '../api/client.ts';
 import { keys, useAsk, useConversation, useStatus } from '../api/queries.ts';
-import { ActionAlert } from '../components/ActionAlert.tsx';
 import { AiKeySteps } from '../components/AiKeyHelp.tsx';
 import { EmptyState, LogoMark } from '../components/Brand.tsx';
 import { LoadError, Page } from '../components/Page.tsx';
@@ -74,7 +73,8 @@ function RateLimited({ seconds, onDone }: { seconds: number; onDone: () => void 
     return () => clearTimeout(timer);
   }, [left]);
   return (
-    <ActionAlert
+    <Alert
+      showIcon
       type="warning"
       icon={<ClockCircleOutlined />}
       title="Too many questions. Try again in a minute."
@@ -94,7 +94,8 @@ function RateLimited({ seconds, onDone }: { seconds: number; onDone: () => void 
 
 function AskError({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
   return (
-    <ActionAlert
+    <Alert
+      showIcon
       type="error"
       title="Something went wrong while answering"
       description={`${error.message} Nothing was lost.`}

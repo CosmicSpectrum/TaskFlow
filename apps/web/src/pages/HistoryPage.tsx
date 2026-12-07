@@ -1,22 +1,30 @@
 import { LinkOutlined, SwapOutlined, UndoOutlined } from '@ant-design/icons';
-import type { ArticleVersionSummary } from '@kb/shared';
-import { App, Button, Checkbox, Skeleton, Tag, Timeline } from 'antd';
+import type { ArticleVersion, ArticleVersionSummary } from '@kb/shared';
+import { Alert, App, Button, Checkbox, Skeleton, Tag, Timeline } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { useProposals, useRollbackArticle, useVersion, useVersions } from '../api/queries.ts';
-import { ActionAlert } from '../components/ActionAlert.tsx';
 import { DiffView } from '../components/DiffView.tsx';
-import { FieldChanges } from '../components/FieldChanges.tsx';
 import { LoadError, Page } from '../components/Page.tsx';
 import { VersionSourceTag } from '../components/Tags.tsx';
 import { lineHunks } from '../lib/diff.ts';
 import { formatDateTime, plural } from '../lib/format.ts';
 import { useReviewer } from '../lib/preferences.tsx';
-import { useBreakpoint } from '../lib/useBreakpoint.ts';
+
+/** Everything a version holds as one text, so a single diff shows any kind of change. */
+function asText({ title, category, tags, status, bodyMd }: ArticleVersion): string {
+  return [
+    `Title: ${title}`,
+    `Category: ${category}`,
+    `Tags: ${tags.join(', ')}`,
+    `Status: ${status}`,
+    '',
+    bodyMd,
+  ].join('\n');
+}
 
 function Comparison({ articleId, ids }: { articleId: string; ids: [string, string] }) {
-  const mobile = useBreakpoint() === 'mobile';
   const first = useVersion(articleId, ids[0]);
   const second = useVersion(articleId, ids[1]);
   const error = first.error ?? second.error;
@@ -29,40 +37,23 @@ function Comparison({ articleId, ids }: { articleId: string; ids: [string, strin
     );
   }
   if (!first.data || !second.data) return <Skeleton active />;
-  const [older, newer] = [first.data, second.data].sort((a, b) => a.versionNo - b.versionNo) as [
-    typeof first.data,
-    typeof first.data,
-  ];
-  const hunks = lineHunks(older.bodyMd, newer.bodyMd);
+  const [older, newer] =
+    first.data.versionNo < second.data.versionNo
+      ? [first.data, second.data]
+      : [second.data, first.data];
   return (
     <section>
       <h3>
         Comparing <span className="kb-mono">v{older.versionNo}</span> →{' '}
-        <span className="kb-mono">v{newer.versionNo}</span>{' '}
-        <span className="kb-muted">· {plural(hunks.length, 'change')} in the text</span>
+        <span className="kb-mono">v{newer.versionNo}</span>
       </h3>
-      {older.status !== newer.status && (
-        <p>
-          Status changed from <b>{older.status}</b> to <b>{newer.status}</b>.
-        </p>
-      )}
-      <FieldChanges before={older} after={newer} />
       <DiffView
-        hunks={hunks}
-        mode={mobile ? 'inline' : 'split'}
+        hunks={lineHunks(asText(older), asText(newer))}
+        mode="split"
         labels={[`v${older.versionNo}`, `v${newer.versionNo}`]}
       />
     </section>
   );
-}
-
-/** Versions to compare on arrival: `?compare=a,b`, or `?version=x` against the one before it. */
-function initialSelection(params: URLSearchParams, versions: ArticleVersionSummary[]): string[] {
-  const compare = params.get('compare');
-  if (compare) return compare.split(',').slice(0, 2);
-  const index = versions.findIndex((version) => version.id === params.get('version'));
-  if (index === -1) return [];
-  return [versions[index + 1]?.id, versions[index]!.id].filter((id) => id !== undefined);
 }
 
 function History({
@@ -78,7 +69,10 @@ function History({
   const { message, modal } = App.useApp();
   const rollback = useRollbackArticle(articleId);
   const pending = useProposals('pending').data?.items ?? [];
-  const [selected, setSelected] = useState(() => initialSelection(params, versions));
+  // `?compare=a,b` preselects two versions (links from citations and accepted proposals).
+  const [selected, setSelected] = useState(
+    () => params.get('compare')?.split(',').slice(0, 2) ?? [],
+  );
   const current = versions[0]!;
   const outdated = pending.filter((p) => p.article?.id === articleId && p.isOutdated);
   const versionNo = (id: string | null) => versions.find((v) => v.id === id)?.versionNo;
@@ -102,14 +96,16 @@ function History({
   return (
     <>
       {rollback.isSuccess && (
-        <ActionAlert
+        <Alert
+          showIcon
           type="success"
           title={`A new version (v${rollback.data.currentVersion.versionNo}) was created`}
           description="Nothing was deleted; earlier versions are still in the history."
         />
       )}
       {outdated.length > 0 && (
-        <ActionAlert
+        <Alert
+          showIcon
           type="warning"
           title={`${plural(outdated.length, 'pending proposal')} drafted against an older version`}
           description="Open it to regenerate against the latest version."
@@ -120,64 +116,62 @@ function History({
           }
         />
       )}
-      <div className={selected.length === 2 ? 'kb-history comparing' : 'kb-history'}>
-        <div className="kb-card pad">
-          <p className="kb-muted">
-            <SwapOutlined /> Tick two versions to compare them
-          </p>
-          <Timeline
-            items={versions.map((version) => ({
-              key: version.id,
-              color: version.id === current.id ? 'var(--ant-color-primary)' : 'gray',
-              content: (
-                <div className="kb-version">
-                  <div className="kb-meta">
-                    <Checkbox
-                      aria-label={`Compare version ${version.versionNo}`}
-                      checked={selected.includes(version.id)}
-                      onChange={() => toggle(version.id)}
-                    />
-                    <b className="kb-mono">v{version.versionNo}</b>
-                    <VersionSourceTag source={version.source} />
-                    {version.id === current.id && (
-                      <Tag color="cyan" variant="filled">
-                        Current
-                      </Tag>
-                    )}
-                    {version.status === 'archived' && <Tag variant="filled">Archived</Tag>}
-                  </div>
-                  {version.note && <div>{version.note}</div>}
-                  <div className="kb-muted">
-                    {version.author} · {formatDateTime(version.createdAt)}
-                    {version.rolledBackFromVersionId &&
-                      ` · copied from v${versionNo(version.rolledBackFromVersionId) ?? '?'}`}
-                    {version.proposalId && (
-                      <>
-                        {' · '}
-                        <Link to={`/review/${version.proposalId}`}>
-                          <LinkOutlined /> Proposal
-                        </Link>
-                      </>
-                    )}
-                  </div>
-                  {version.id !== current.id && (
-                    <Button
-                      size="small"
-                      icon={<UndoOutlined />}
-                      onClick={() => confirmRollback(version)}
-                    >
-                      Roll back to this version
-                    </Button>
+      <div className="kb-card pad">
+        <p className="kb-muted">
+          <SwapOutlined /> Tick two versions to compare them
+        </p>
+        <Timeline
+          items={versions.map((version) => ({
+            key: version.id,
+            color: version.id === current.id ? 'var(--ant-color-primary)' : 'gray',
+            content: (
+              <div className="kb-version">
+                <div className="kb-meta">
+                  <Checkbox
+                    aria-label={`Compare version ${version.versionNo}`}
+                    checked={selected.includes(version.id)}
+                    onChange={() => toggle(version.id)}
+                  />
+                  <b className="kb-mono">v{version.versionNo}</b>
+                  <VersionSourceTag source={version.source} />
+                  {version.id === current.id && (
+                    <Tag color="cyan" variant="filled">
+                      Current
+                    </Tag>
+                  )}
+                  {version.status === 'archived' && <Tag variant="filled">Archived</Tag>}
+                </div>
+                {version.note && <div>{version.note}</div>}
+                <div className="kb-muted">
+                  {version.author} · {formatDateTime(version.createdAt)}
+                  {version.rolledBackFromVersionId &&
+                    ` · copied from v${versionNo(version.rolledBackFromVersionId) ?? '?'}`}
+                  {version.proposalId && (
+                    <>
+                      {' · '}
+                      <Link to={`/review/${version.proposalId}`}>
+                        <LinkOutlined /> Proposal
+                      </Link>
+                    </>
                   )}
                 </div>
-              ),
-            }))}
-          />
-        </div>
-        {selected.length === 2 && (
-          <Comparison articleId={articleId} ids={selected as [string, string]} />
-        )}
+                {version.id !== current.id && (
+                  <Button
+                    size="small"
+                    icon={<UndoOutlined />}
+                    onClick={() => confirmRollback(version)}
+                  >
+                    Roll back to this version
+                  </Button>
+                )}
+              </div>
+            ),
+          }))}
+        />
       </div>
+      {selected.length === 2 && (
+        <Comparison articleId={articleId} ids={selected as [string, string]} />
+      )}
     </>
   );
 }

@@ -6,7 +6,6 @@ import {
   ProposalTypeSchema,
 } from '@kb/shared';
 import { Button, Select, Skeleton } from 'antd';
-import { useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { useChanges, useProposals } from '../../api/queries.ts';
@@ -14,8 +13,6 @@ import { EmptyState } from '../../components/Brand.tsx';
 import { LoadError, Page } from '../../components/Page.tsx';
 import { ChangeSourceTag, ChangeTypeTag } from '../../components/Tags.tsx';
 import { changeCode, changeLabel, formatDate, plural } from '../../lib/format.ts';
-import { useBreakpoint } from '../../lib/useBreakpoint.ts';
-import { useHotkeys } from '../../lib/useHotkeys.ts';
 import { ProposalCard } from './ProposalCard.tsx';
 import { ProposalDrawer } from './ProposalDrawer.tsx';
 import {
@@ -23,8 +20,6 @@ import {
   type StatusFilter,
   filterProposals,
   groupByChange,
-  moveSelection,
-  navigableIds,
 } from './proposalState.ts';
 
 const STATUS_FILTERS: StatusFilter[] = ['review', 'all', ...PROPOSAL_STATUSES];
@@ -46,39 +41,18 @@ export function ReviewPage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const mobile = useBreakpoint() === 'mobile';
   const filters = readFilters(params);
   const proposals = useProposals('all');
   const changes = useChanges().data?.items ?? [];
-  const [chosen, setChosen] = useState<string | null>(null);
 
   const all = proposals.data?.items ?? [];
   const groups = groupByChange(filterProposals(all, filters), changes);
-  const ids = navigableIds(groups);
-  const selected = chosen && ids.includes(chosen) ? chosen : (ids[0] ?? null);
   const waiting = all.filter((p) => p.status === 'pending').length;
-  const state = location.state as { reject?: boolean; notice?: string } | null;
+  const notice = (location.state as { notice?: string } | null)?.notice ?? null;
 
-  const open = (id: string, extra?: { reject: boolean }) => {
-    setChosen(id);
-    void navigate({ pathname: `/review/${id}`, search: params.toString() }, { state: extra });
-  };
-  const close = () => {
-    if (proposalId) setChosen(proposalId);
-    void navigate({ pathname: '/review', search: params.toString() });
-  };
-
-  // A and R only open the proposal from the queue: nothing is accepted without its diff on screen.
-  useHotkeys(
-    {
-      j: () => setChosen(moveSelection(ids, selected, 1)),
-      k: () => setChosen(moveSelection(ids, selected, -1)),
-      enter: () => selected && open(selected),
-      a: () => selected && open(selected),
-      r: () => selected && open(selected, { reject: true }),
-    },
-    !proposalId,
-  );
+  const open = (id: string) =>
+    void navigate({ pathname: `/review/${id}`, search: params.toString() });
+  const close = () => void navigate({ pathname: '/review', search: params.toString() });
 
   const setFilter = (name: string, value: string | null) =>
     setParams(
@@ -101,14 +75,6 @@ export function ReviewPage() {
       subtitle={
         waiting > 0 &&
         `${plural(waiting, 'proposal')} waiting · grouped by the product change that triggered them`
-      }
-      extra={
-        !mobile && (
-          <span className="kb-muted">
-            <kbd>J</kbd> <kbd>K</kbd> move &nbsp; <kbd>↵</kbd> open &nbsp; <kbd>A</kbd> accept{' '}
-            <kbd>R</kbd> reject (in a proposal)
-          </span>
-        )
       }
     >
       <div className="kb-filters">
@@ -193,7 +159,6 @@ export function ReviewPage() {
               <ProposalCard
                 key={proposal.id}
                 proposal={proposal}
-                selected={proposal.id === selected}
                 onOpen={() => open(proposal.id)}
               />
             ))}
@@ -201,14 +166,7 @@ export function ReviewPage() {
         ))
       )}
 
-      {proposalId && (
-        <ProposalDrawer
-          id={proposalId}
-          onClose={close}
-          startRejecting={state?.reject ?? false}
-          notice={state?.notice ?? null}
-        />
-      )}
+      {proposalId && <ProposalDrawer id={proposalId} onClose={close} notice={notice} />}
     </Page>
   );
 }

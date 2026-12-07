@@ -10,8 +10,6 @@ export interface Hunk {
   reasons: string[];
 }
 
-const USER_REASON = 'Your edit';
-
 function nearestText(lines: string[], from: number, step: 1 | -1): string | null {
   for (let i = from; i >= 0 && i < lines.length; i += step) {
     if (lines[i]!.trim() !== '') return lines[i]!;
@@ -30,7 +28,7 @@ function dropChangedContext(hunks: Hunk[]): Hunk[] {
   }));
 }
 
-/** Plain line diff, used for version comparison, conflicts and the live "edit & accept" diff. */
+/** Plain line diff, used for version comparison, conflicts and changes since a draft. */
 export function lineHunks(before: string, after: string): Hunk[] {
   const oldLines = before.split('\n');
   const hunks: Hunk[] = [];
@@ -138,19 +136,4 @@ export function proposalHunks(
   edits: readonly ProposalEdit[],
 ): Hunk[] {
   return editHunks(base, edits) ?? lineHunks(base, proposed);
-}
-
-/** The reviewer's text against the base: untouched agent edits keep their reason. */
-export function reviewerHunks(
-  base: string,
-  edited: string,
-  edits: readonly ProposalEdit[],
-): Hunk[] {
-  const agent = editHunks(base, edits) ?? [];
-  const key = (hunk: Hunk) => JSON.stringify([hunk.before, hunk.after]);
-  const reasons = new Map(agent.map((hunk) => [key(hunk), hunk.reasons]));
-  return lineHunks(base, edited).map((hunk) => ({
-    ...hunk,
-    reasons: reasons.get(key(hunk)) ?? [USER_REASON],
-  }));
 }

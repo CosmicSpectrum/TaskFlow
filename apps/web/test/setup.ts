@@ -21,7 +21,6 @@ window.ResizeObserver = class {
 Element.prototype.scrollIntoView = () => {};
 const computedStyle = window.getComputedStyle.bind(window);
 window.getComputedStyle = (element) => computedStyle(element);
-window.innerWidth = 1400;
 
 afterEach(() => {
   cleanup();

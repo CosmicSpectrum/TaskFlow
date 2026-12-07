@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { editHunks, lineHunks, proposalHunks, reviewerHunks } from '../src/lib/diff.ts';
+import { editHunks, lineHunks, proposalHunks } from '../src/lib/diff.ts';
 
 const body = ['Limits', '', '- Basic: none', '- Standard: 250', '- Pro: 25,000', '- Big: 1'].join(
   '\n',
@@ -60,16 +60,6 @@ describe('lineHunks', () => {
   it('reports removed lines', () => {
     expect(lineHunks(body, body.replace('\n- Big: 1', ''))).toMatchObject([
       { before: ['- Big: 1'], after: [] },
-    ]);
-  });
-});
-
-describe('reviewerHunks', () => {
-  it('keeps the agent reason on untouched edits and marks the reviewer’s own', () => {
-    const edited = body.replace('250', '1,500').replace('25,000', '60,000');
-    expect(reviewerHunks(body, edited, edits).map((hunk) => hunk.reasons)).toEqual([
-      ['why Standard: 250'],
-      ['Your edit'],
     ]);
   });
 });

@@ -89,10 +89,7 @@ export function ChangeStatusTag({ status, count }: { status: ChangeStatus; count
   const [label, icon] = {
     received: ['Received', <ClockCircleFilled key="i" />],
     waiting_for_ai: ['Waiting for AI', <KeyOutlined key="i" />],
-    processing: [
-      'Processing…',
-      <span key="i" className="kb-dot pulse" style={{ background: color, color }} />,
-    ],
+    processing: ['Processing…', <span key="i" className="kb-dot" style={{ background: color }} />],
     proposed: [`Proposed (${count})`, <CheckCircleFilled key="i" />],
     no_impact: ['No impact', <MinusCircleFilled key="i" />],
     failed: ['Failed', <CloseCircleFilled key="i" />],

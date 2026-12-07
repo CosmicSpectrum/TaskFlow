@@ -129,17 +129,3 @@ export function groupByChange(
     group.change?.publishedAt ?? group.proposals[0]!.createdAt;
   return [...groups.values()].sort((a, b) => published(b).localeCompare(published(a)));
 }
-
-/** Ids reachable with J/K, in screen order: superseded cards are skipped. */
-export function navigableIds(groups: readonly ChangeGroup[]): string[] {
-  return groups.flatMap((group) =>
-    group.proposals.filter((p) => p.status !== 'superseded').map((p) => p.id),
-  );
-}
-
-export function moveSelection(ids: readonly string[], current: string | null, step: 1 | -1) {
-  if (ids.length === 0) return null;
-  const index = current === null ? -1 : ids.indexOf(current);
-  if (index === -1) return ids[0]!;
-  return ids[Math.min(Math.max(index + step, 0), ids.length - 1)]!;
-}

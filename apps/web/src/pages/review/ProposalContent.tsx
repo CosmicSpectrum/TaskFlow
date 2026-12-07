@@ -8,7 +8,6 @@ import { FieldChanges } from '../../components/FieldChanges.tsx';
 import { Markdown } from '../../components/Markdown.tsx';
 import { proposalHunks } from '../../lib/diff.ts';
 import { plural } from '../../lib/format.ts';
-import { useBreakpoint } from '../../lib/useBreakpoint.ts';
 import { TracePanel } from './TracePanel.tsx';
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -22,7 +21,6 @@ export function Section({ title, children }: { title: string; children: ReactNod
 
 /** What accepting would do: a diff, a new article, or an article to retire. */
 function Change({ proposal }: { proposal: Proposal }) {
-  const mobile = useBreakpoint() === 'mobile';
   const { type, base, proposed, edits } = proposal;
 
   if (type === 'update' && base && proposed) {
@@ -30,7 +28,7 @@ function Change({ proposal }: { proposal: Proposal }) {
     return (
       <Section title={`What changes · ${plural(hunks.length, 'edit')}`}>
         <FieldChanges before={base} after={proposed} />
-        <DiffView hunks={hunks} mode={mobile ? 'inline' : 'split'} />
+        <DiffView hunks={hunks} mode="split" />
       </Section>
     );
   }

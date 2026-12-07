@@ -1,13 +1,12 @@
 import { FlagOutlined } from '@ant-design/icons';
 import type { GapListItem } from '@kb/shared';
-import { Badge, Skeleton, Table, Tag } from 'antd';
+import { Badge, Skeleton, Table } from 'antd';
 
 import { useGaps } from '../api/queries.ts';
 import { EmptyState } from '../components/Brand.tsx';
 import { LoadError, Page } from '../components/Page.tsx';
 import { GapReasonTag } from '../components/Tags.tsx';
 import { timeAgo } from '../lib/format.ts';
-import { useBreakpoint } from '../lib/useBreakpoint.ts';
 
 function Question({ gap }: { gap: GapListItem }) {
   return (
@@ -21,7 +20,6 @@ function Question({ gap }: { gap: GapListItem }) {
 const rowKey = (gap: GapListItem) => `${gap.question}|${gap.reason}|${gap.missingPart ?? ''}`;
 
 export function GapsPage() {
-  const mobile = useBreakpoint() === 'mobile';
   const query = useGaps();
   const items = query.data?.items ?? [];
 
@@ -47,25 +45,13 @@ export function GapsPage() {
             collected here so you can see what’s missing.
           </EmptyState>
         </div>
-      ) : mobile ? (
-        <div className="kb-card">
-          {items.map((gap) => (
-            <div key={rowKey(gap)} className="kb-list-row">
-              <Question gap={gap} />
-              <div className="kb-meta">
-                <GapReasonTag reason={gap.reason} />
-                <Tag variant="filled">Asked {gap.timesAsked}×</Tag>
-                <span className="kb-muted">{timeAgo(gap.lastAskedAt)}</span>
-              </div>
-            </div>
-          ))}
-        </div>
       ) : (
         <div className="kb-card clip">
           <Table
             rowKey={rowKey}
             pagination={false}
             dataSource={items}
+            scroll={{ x: 640 }}
             columns={[
               { title: 'Question', render: (_, gap) => <Question gap={gap} /> },
               {

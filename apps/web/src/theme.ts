@@ -1,9 +1,8 @@
-import { type ThemeConfig, theme as antdTheme } from 'antd';
+import type { ThemeConfig } from 'antd';
 
 /**
- * antd theme, ported from the design package. One accent (deep teal); every other colour carries
- * meaning (see `semantic`). Soft tag backgrounds are derived with `color-mix`, so they work in both
- * themes.
+ * antd theme, ported from the design package (light only). One accent (deep teal); every other
+ * colour carries meaning (see `semantic`). Soft tag backgrounds are derived with `color-mix`.
  */
 const accent = '#0E7C7B';
 
@@ -30,9 +29,7 @@ export const semantic = {
   versionSource: { seed: '#6B7280', manual: '#2F6FDB', proposal: '#2E8B57', rollback: '#C2571B' },
 } as const;
 
-export type ThemeMode = 'light' | 'dark';
-
-const light: ThemeConfig = {
+export const theme: ThemeConfig = {
   token: {
     colorPrimary: accent,
     colorInfo: '#2F6FDB',
@@ -47,8 +44,20 @@ const light: ThemeConfig = {
     borderRadius: 8,
     borderRadiusLG: 12,
     borderRadiusSM: 6,
+    // Not bundled: used if installed, otherwise the system font.
+    fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+    fontFamilyCode: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
     fontSize: 14,
+    fontSizeHeading1: 30,
+    fontSizeHeading2: 24,
+    fontSizeHeading3: 20,
+    fontSizeHeading4: 16,
     controlHeight: 36,
+    padding: 16,
+    paddingLG: 24,
+    margin: 16,
+    marginLG: 24,
+    boxShadowTertiary: '0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.06)',
   },
   components: {
     Layout: { headerBg: '#FFFFFF', siderBg: '#FFFFFF', headerHeight: 56, headerPadding: '0 20px' },
@@ -59,36 +68,9 @@ const light: ThemeConfig = {
       activeBarBorderWidth: 0,
       itemHeight: 40,
     },
+    Card: { headerFontSize: 15 },
     Table: { headerBg: '#FAFBFC', headerColor: '#5B6270', rowHoverBg: '#F6FBFB' },
+    Tag: { borderRadiusSM: 6 },
     Button: { primaryShadow: 'none', fontWeight: 500 },
   },
 };
-
-const dark: ThemeConfig = {
-  algorithm: antdTheme.darkAlgorithm,
-  token: {
-    ...light.token,
-    colorPrimary: '#2FB5B2',
-    colorLink: '#47C9C5',
-    colorBgLayout: '#0F1317',
-    colorBgContainer: '#171C22',
-    colorBgElevated: '#1D232A',
-    colorTextBase: '#E6E9EE',
-    colorBorderSecondary: '#262D35',
-  },
-  components: {
-    ...light.components,
-    Layout: { headerBg: '#171C22', siderBg: '#171C22', headerHeight: 56, headerPadding: '0 20px' },
-    Menu: {
-      itemBorderRadius: 8,
-      itemSelectedBg: '#173B3C',
-      itemSelectedColor: '#47C9C5',
-      activeBarBorderWidth: 0,
-      itemHeight: 40,
-      itemBg: 'transparent',
-    },
-    Table: { headerBg: '#1B2128', headerColor: '#9AA3AF', rowHoverBg: '#1C2830' },
-  },
-};
-
-export const themes: Record<ThemeMode, ThemeConfig> = { light, dark };

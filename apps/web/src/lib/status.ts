@@ -5,22 +5,21 @@ import { plural } from './format.ts';
 export interface StatusSummary {
   label: string;
   color: string;
-  pulse: boolean;
 }
 
 /** The header status indicator. */
 export function summarizeStatus(status: SystemStatus | undefined, failed: boolean): StatusSummary {
-  if (failed) return { label: 'API unreachable', color: '#C2413B', pulse: false };
-  if (!status) return { label: 'Connecting…', color: '#8A919C', pulse: false };
-  if (!status.llmConfigured) return { label: 'AI not configured', color: '#C77700', pulse: false };
+  if (failed) return { label: 'API unreachable', color: '#C2413B' };
+  if (!status) return { label: 'Connecting…', color: '#8A919C' };
+  if (!status.llmConfigured) return { label: 'AI not configured', color: '#C77700' };
   if (status.changesProcessing > 0) {
     const label = `Working on ${plural(status.changesProcessing, 'change')}`;
-    return { label, color: '#2F6FDB', pulse: true };
+    return { label, color: '#2F6FDB' };
   }
   if (status.embeddingsPending > 0) {
-    return { label: 'Indexing articles', color: '#2F6FDB', pulse: true };
+    return { label: 'Indexing articles', color: '#2F6FDB' };
   }
-  return { label: 'AI ready', color: '#2E8B57', pulse: false };
+  return { label: 'AI ready', color: '#2E8B57' };
 }
 
 export interface NewProposals {

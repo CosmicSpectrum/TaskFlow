@@ -64,28 +64,10 @@ describe('library', () => {
   });
 });
 
-describe('review queue shortcuts', () => {
-  const selected = () => document.querySelector('.kb-proposal[aria-current]');
-
-  it('moves with J/K, keeps focus on the selection and opens it with Enter', async () => {
-    renderApp(routes, { path: '/review' });
-    await waitFor(() => expect(selected()).not.toBeNull());
-    const first = selected() as HTMLButtonElement;
-    first.focus();
-
-    fireEvent.keyDown(first, { key: 'j' });
-
-    expect(selected()).not.toBe(first);
-    expect(document.activeElement).toBe(selected());
-  });
-
-  it('A only opens the proposal; nothing is accepted from the queue', async () => {
+describe('review queue', () => {
+  it('opens a proposal from its card, keeping the filters', async () => {
     renderApp(routes, { path: '/review?change=' + uuid(3, 4) });
-    await waitFor(() => expect(selected()).not.toBeNull());
-
-    fireEvent.keyDown(document.body, { key: 'a' });
-
+    fireEvent.click(await screen.findByText(/CHG-004 corrects the Standard limit/));
     await waitFor(() => expect(where()).toMatch(/^\/review\/.+\?change=/));
-    expect(urls.some((url) => url.startsWith('POST'))).toBe(false);
   });
 });

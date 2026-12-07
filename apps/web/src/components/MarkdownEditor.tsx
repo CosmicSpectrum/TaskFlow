@@ -1,7 +1,5 @@
 import MDEditor from '@uiw/react-md-editor/nohighlight';
 
-import { usePreferences } from '../lib/preferences.tsx';
-
 interface MarkdownEditorProps {
   value: string;
   onChange: (value: string) => void;
@@ -13,9 +11,9 @@ interface MarkdownEditorProps {
  * preview goes through our sanitized <Markdown> instead.
  */
 export default function MarkdownEditor({ value, onChange, height = 440 }: MarkdownEditorProps) {
-  const { mode } = usePreferences();
+  // Light only: without this the editor would follow the operating system's dark setting.
   return (
-    <div data-color-mode={mode}>
+    <div data-color-mode="light">
       <MDEditor
         value={value}
         onChange={(next) => onChange(next ?? '')}

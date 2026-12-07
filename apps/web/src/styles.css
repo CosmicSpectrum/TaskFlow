@@ -1,17 +1,13 @@
 /*
- * Ported from the design package. Colours come from antd's CSS variables (defined on `.kb-app` and
- * on portal roots), so light and dark need no separate rules.
+ * Ported from the design package. Colours come from antd's CSS variables, defined on `.kb-app` and
+ * on portal roots.
  */
 * {
   box-sizing: border-box;
 }
-html[data-theme='light'] {
+html {
   color-scheme: light;
   background: #f6f7f8;
-}
-html[data-theme='dark'] {
-  color-scheme: dark;
-  background: #0f1317;
 }
 body {
   margin: 0;
@@ -42,10 +38,6 @@ body {
   border: 0;
   padding: 8px;
   background: transparent;
-}
-/* The collapsed rail's badge is as tall as the menu item; move its dot down to the icon. */
-.kb-menu .ant-badge .ant-badge-dot {
-  top: 13px;
 }
 .kb-nav-badge {
   display: flex;
@@ -82,11 +74,6 @@ body {
   line-height: 20px;
   white-space: nowrap;
 }
-.kb-status.compact {
-  width: 28px;
-  padding: 0;
-  justify-content: center;
-}
 .kb-dot {
   display: inline-block;
   width: 8px;
@@ -94,18 +81,6 @@ body {
   border-radius: 50%;
   border: 1px solid var(--ant-color-border);
   flex: none;
-}
-.kb-dot.pulse {
-  border: 0;
-  animation: kb-pulse 1.6s ease-out infinite;
-}
-@keyframes kb-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 45%, transparent);
-  }
-  100% {
-    box-shadow: 0 0 0 8px transparent;
-  }
 }
 .kb-logo {
   display: inline-flex;
@@ -127,17 +102,6 @@ body {
   font-size: 11px;
   font-weight: 500;
   color: var(--ant-color-text-tertiary);
-}
-.kb-logo .node {
-  transform-origin: center;
-  transform-box: fill-box;
-  animation: kb-node 3.2s ease-in-out infinite;
-}
-@keyframes kb-node {
-  50% {
-    transform: scale(1.35);
-    opacity: 0.75;
-  }
 }
 .kb-welcome {
   text-align: center;
@@ -218,17 +182,6 @@ body {
   flex: 1 1 220px;
   margin-right: auto;
 }
-kbd {
-  display: inline-block;
-  min-width: 20px;
-  padding: 0 5px;
-  border: 1px solid var(--ant-color-border);
-  border-bottom-width: 2px;
-  border-radius: 5px;
-  font-family: var(--ant-font-family-code);
-  font-size: 11px;
-  text-align: center;
-}
 .kb-card {
   background: var(--ant-color-bg-container);
   border: 1px solid var(--ant-color-border-secondary);
@@ -284,7 +237,6 @@ kbd {
   font-size: 38px;
   color: var(--ant-color-primary);
   background: color-mix(in srgb, var(--ant-color-primary) 14%, transparent);
-  animation: kb-float 4s ease-in-out infinite;
 }
 .kb-empty h3 {
   margin: 14px 0 4px;
@@ -298,23 +250,12 @@ kbd {
 .kb-empty .action {
   margin-top: 16px;
 }
-@keyframes kb-float {
-  50% {
-    transform: translateY(-5px);
-  }
-}
 .kb-steps-list {
   display: inline-block;
   margin: 0;
   padding-left: 20px;
   line-height: 1.9;
   text-align: left;
-}
-.kb-alert-actions {
-  margin-top: 12px;
-}
-.kb-alert .ant-alert-section {
-  min-width: 0;
 }
 .kb-muted-alert.ant-alert {
   background: var(--ant-color-fill-quaternary);
@@ -336,7 +277,7 @@ kbd {
 }
 .kb-form-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 14px;
 }
 .kb-field {
@@ -348,12 +289,6 @@ kbd {
 }
 .kb-field > span {
   font-weight: 600;
-}
-.kb-two-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
 }
 .kb-preview {
   max-height: 440px;
@@ -412,19 +347,6 @@ kbd {
 .kb-clickable {
   cursor: pointer;
 }
-.kb-list-row {
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--ant-color-border-secondary);
-}
-.kb-list-row:last-child {
-  border-bottom: 0;
-}
-.kb-list-row .kb-meta {
-  margin: 6px 0 2px;
-}
-.kb-pagination {
-  justify-content: center;
-}
 
 /* --- review queue ---------------------------------------------------------- */
 .kb-group-head {
@@ -451,10 +373,6 @@ kbd {
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
-  animation: kb-rise 0.35s ease both;
 }
 .kb-proposal:hover {
   border-color: color-mix(in srgb, var(--ant-color-primary) 45%, transparent);
@@ -485,12 +403,6 @@ kbd {
 }
 .kb-proposal.superseded .title {
   text-decoration: line-through;
-}
-@keyframes kb-rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
 }
 
 /* --- proposal drawer ------------------------------------------------------- */
@@ -523,8 +435,15 @@ kbd {
 }
 .kb-evidence {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 12px;
+}
+.kb-trace {
+  margin: 0;
+  padding-left: 20px;
+}
+.kb-trace li {
+  margin-bottom: 8px;
 }
 .kb-lesson {
   display: flex;
@@ -549,27 +468,6 @@ kbd {
   inset: auto 0 0;
   height: 70px;
   background: linear-gradient(transparent, var(--ant-color-bg-container));
-}
-.kb-trace pre {
-  max-height: 220px;
-  overflow: auto;
-  padding: 8px;
-  border-radius: 6px;
-  background: var(--ant-color-fill-quaternary);
-  font-size: 12px;
-}
-.kb-verdicts {
-  margin: 0 0 14px;
-  padding: 0;
-  list-style: none;
-}
-.kb-verdicts li {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-.kb-verdicts .anticon-check-circle {
-  color: var(--ant-color-success);
 }
 
 /* --- diff ------------------------------------------------------------------ */
@@ -697,12 +595,6 @@ kbd {
   padding: 1px 0;
   color: inherit;
   background: color-mix(in srgb, #f5c542 40%, transparent);
-  animation: kb-hit 2.4s ease-out 1;
-}
-@keyframes kb-hit {
-  0% {
-    box-shadow: 0 0 0 8px color-mix(in srgb, #f5c542 70%, transparent);
-  }
 }
 .kb-cite {
   display: inline-flex;
@@ -749,7 +641,6 @@ kbd {
   border: 1px solid var(--ant-color-border-secondary);
   border-radius: 16px 16px 16px 4px;
   background: var(--ant-color-bg-container);
-  animation: kb-rise 0.35s ease both;
 }
 .kb-answer.declined {
   border-color: color-mix(in srgb, #52607a 45%, transparent);
@@ -768,7 +659,7 @@ kbd {
 }
 .kb-sources {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 10px;
 }
 .kb-source {
@@ -854,50 +745,14 @@ kbd {
 .kb-change .ant-typography {
   margin: 0;
 }
-.kb-change.arrived {
-  animation: kb-arrive 1.8s ease-out both;
-}
-@keyframes kb-arrive {
-  0% {
-    opacity: 0;
-    transform: translateY(-12px);
-    background: color-mix(in srgb, var(--ant-color-primary) 22%, transparent);
-  }
-  25% {
-    opacity: 1;
-    transform: none;
-  }
-}
 .kb-working {
   color: var(--ant-color-info);
   font-size: 13px;
-}
-.kb-shimmer {
-  height: 3px;
-  margin-bottom: 8px;
-  border-radius: 3px;
-  background: linear-gradient(90deg, transparent, var(--ant-color-info), transparent);
-  background-size: 200% 100%;
-  animation: kb-slide 1.4s linear infinite;
-}
-@keyframes kb-slide {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
 }
 
 /* --- article, history ------------------------------------------------------ */
 .kb-breadcrumb {
   margin-bottom: 12px;
-}
-.kb-history {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
 }
 .kb-version {
   display: flex;
@@ -905,54 +760,4 @@ kbd {
   align-items: flex-start;
   gap: 4px;
   padding-bottom: 8px;
-}
-
-/* --- responsive ------------------------------------------------------------ */
-@media (min-width: 1200px) {
-  .kb-history.comparing {
-    grid-template-columns: 400px minmax(0, 1fr);
-  }
-}
-@media (max-width: 767px) {
-  .kb-page {
-    padding: 16px 14px 40px;
-  }
-  .kb-header.ant-layout-header {
-    padding: 0 10px;
-  }
-  .kb-card.body {
-    padding: 18px;
-  }
-  .kb-search,
-  .kb-change-filter {
-    width: 100%;
-    max-width: none;
-  }
-  .kb-form-grid,
-  .kb-two-columns,
-  .kb-evidence {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .kb-proposal {
-    flex-direction: column;
-    gap: 8px;
-  }
-  .kb-proposal .rationale {
-    white-space: normal;
-  }
-  .kb-sources {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .kb-drawer-actions .ant-btn {
-    flex: 1 1 auto;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
-  }
 }

@@ -9,8 +9,6 @@ import {
   findCorrection,
   findReplacement,
   groupByChange,
-  moveSelection,
-  navigableIds,
   reviewActions,
   reviewPhase,
   sameContent,
@@ -96,16 +94,6 @@ describe('queue', () => {
     const published = groups.map((group) => group.change!.publishedAt);
     expect(published).toEqual([...published].sort().reverse());
     expect(groups.flatMap((group) => group.proposals)).toHaveLength(proposals.length);
-  });
-
-  it('skips superseded cards with J/K and stops at both ends', () => {
-    const ids = navigableIds(groupByChange(proposals, changes));
-    expect(ids).not.toContain(uuid(5, 3));
-    expect(moveSelection(ids, null, 1)).toBe(ids[0]);
-    expect(moveSelection(ids, ids[0]!, 1)).toBe(ids[1]);
-    expect(moveSelection(ids, ids[0]!, -1)).toBe(ids[0]);
-    expect(moveSelection(ids, ids.at(-1)!, 1)).toBe(ids.at(-1));
-    expect(moveSelection([], null, 1)).toBeNull();
   });
 
   it('finds the correcting change of a superseded proposal', () => {

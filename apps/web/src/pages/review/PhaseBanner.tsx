@@ -9,7 +9,6 @@ import type { ArticleDetail, ProductChange, Proposal } from '@kb/shared';
 import { Alert, Button, Skeleton } from 'antd';
 import { Link } from 'react-router';
 
-import { ActionAlert } from '../../components/ActionAlert.tsx';
 import { DiffView } from '../../components/DiffView.tsx';
 import { FieldChanges } from '../../components/FieldChanges.tsx';
 import { lineHunks } from '../../lib/diff.ts';
@@ -29,7 +28,8 @@ interface PhaseBannerProps {
 
 function Outdated({ proposal, article, canRegenerate, onRegenerate }: PhaseBannerProps) {
   return (
-    <ActionAlert
+    <Alert
+      showIcon
       type="warning"
       title="This article changed after the proposal was drafted"
       description={
@@ -68,7 +68,8 @@ function Superseded({ correction, replacement }: PhaseBannerProps) {
     ? { to: `/review/${replacement.id}`, label: 'View the newer proposal' }
     : correction && { to: `/review?change=${correction.id}`, label: 'View new proposals' };
   return (
-    <ActionAlert
+    <Alert
+      showIcon
       type="info"
       className="kb-muted-alert"
       icon={<MinusCircleFilled />}
@@ -93,6 +94,12 @@ function Superseded({ correction, replacement }: PhaseBannerProps) {
   );
 }
 
+/** The history page, comparing the new version with the one it was drafted against. */
+function historyHref(articleId: string, baseId: string | undefined, resultId: string): string {
+  const compare = baseId ? `?compare=${baseId},${resultId}` : '';
+  return `/articles/${articleId}/history${compare}`;
+}
+
 function Resolved({ proposal }: { proposal: Proposal }) {
   const accepted = proposal.status === 'accepted';
   const { reviewer, reviewedAt, reviewReason, article, resultingVersionId } = proposal;
@@ -114,7 +121,7 @@ function Resolved({ proposal }: { proposal: Proposal }) {
               <Link to={`/articles/${article.id}`}>
                 <LinkOutlined /> View the live article
               </Link>
-              <Link to={`/articles/${article.id}/history?version=${resultingVersionId}`}>
+              <Link to={historyHref(article.id, proposal.baseVersion?.id, resultingVersionId)}>
                 See what this version changed
               </Link>
             </div>
@@ -142,12 +149,7 @@ export function PhaseBanner(props: PhaseBannerProps) {
           showIcon
           icon={<LoadingOutlined />}
           title="Regenerating against the latest version…"
-          description={
-            <>
-              <div className="kb-shimmer" />
-              The agent is redrafting. This view switches to the new proposal when it’s ready.
-            </>
-          }
+          description="The agent is redrafting. This view switches to the new proposal when it’s ready."
         />
       );
     case 'superseded':

@@ -1,6 +1,6 @@
 import type { ArticleContent, ArticleDetail } from '@kb/shared';
 import { LIMITS } from '@kb/shared';
-import { Alert, App, Button, Input, Modal, Skeleton, Space, Tabs } from 'antd';
+import { Alert, App, Button, Col, Input, Modal, Row, Skeleton, Space } from 'antd';
 import { useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
 
@@ -13,7 +13,6 @@ import MarkdownEditor from '../components/MarkdownEditor.tsx';
 import { LoadError, Page } from '../components/Page.tsx';
 import { lineHunks } from '../lib/diff.ts';
 import { useReviewer } from '../lib/preferences.tsx';
-import { useBreakpoint } from '../lib/useBreakpoint.ts';
 
 const contentOf = ({ title, category, tags, bodyMd }: ArticleDetail): ArticleContent => ({
   title,
@@ -27,7 +26,6 @@ const contentOf = ({ title, category, tags, bodyMd }: ArticleDetail): ArticleCon
  * the user reloads, so a background refetch never overwrites what is being typed.
  */
 function Editor({ latest }: { latest: ArticleDetail }) {
-  const mobile = useBreakpoint() === 'mobile';
   const author = useReviewer();
   const navigate = useNavigate();
   const { message } = App.useApp();
@@ -63,18 +61,6 @@ function Editor({ latest }: { latest: ArticleDetail }) {
       () => void message.success('Your text is on the clipboard'),
       () => void message.error('Couldn’t copy. Select the text and copy it by hand.'),
     );
-
-  const editor = (
-    <MarkdownEditor
-      value={content.bodyMd}
-      onChange={(bodyMd) => setContent((current) => ({ ...current, bodyMd }))}
-    />
-  );
-  const preview = (
-    <div className="kb-card pad kb-preview">
-      <Markdown>{content.bodyMd}</Markdown>
-    </div>
-  );
 
   return (
     <Page
@@ -127,25 +113,21 @@ function Editor({ latest }: { latest: ArticleDetail }) {
           />
         </Field>
       </div>
-      {mobile ? (
-        <Tabs
-          items={[
-            { key: 'write', label: 'Write', children: editor },
-            { key: 'preview', label: 'Preview', children: preview },
-          ]}
-        />
-      ) : (
-        <div className="kb-two-columns">
-          <div>
-            <h4 className="kb-section-title">Markdown</h4>
-            {editor}
+      <Row gutter={16}>
+        <Col xs={24} lg={12}>
+          <h4 className="kb-section-title">Markdown</h4>
+          <MarkdownEditor
+            value={content.bodyMd}
+            onChange={(bodyMd) => setContent((current) => ({ ...current, bodyMd }))}
+          />
+        </Col>
+        <Col xs={24} lg={12}>
+          <h4 className="kb-section-title">Live preview</h4>
+          <div className="kb-card pad kb-preview">
+            <Markdown>{content.bodyMd}</Markdown>
           </div>
-          <div>
-            <h4 className="kb-section-title">Live preview</h4>
-            {preview}
-          </div>
-        </div>
-      )}
+        </Col>
+      </Row>
 
       <Modal
         open={conflictOpen}
