@@ -178,8 +178,9 @@ export function rollbackArticle(
 
 /**
  * POST /api/proposals/:id/accept (D11). Embed before the transaction; then in ONE transaction: lock
- * the proposal row (`FOR UPDATE`) and check it is pending (`NotPendingError`), `lockArticleForWrite`
- * on the base version (`OutdatedError`; `create` inserts the next `kb-NNN` article), insert the version (source `proposal`, `proposal_id`, author =
+ * the proposal row (`FOR UPDATE`) and check it is pending (`NotPendingError`); `lockArticleForWrite`
+ * on the base version (`OutdatedError`), or for `create` insert a new article with id
+ * `nextArticleId(tx)` from `@kb/db`; insert the version (source `proposal`, `proposal_id`, author =
  * reviewer), replace chunks, mark the proposal accepted (`resulting_version_id`, reviewer, reviewedAt,
  * `reviewer_edited` when `request.edited` is given). Update proposals apply `edits` with `applyEdits`
  * to the base body (or publish `edited` content). After commit: edit-and-accept enqueues

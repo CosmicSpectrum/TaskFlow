@@ -15,6 +15,13 @@
       "when": 1796645958613,
       "tag": "0001_init",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796649018697,
+      "tag": "0002_article_id_seq_pending_proposal_unique",
+      "breakpoints": true
     }
   ]
 }

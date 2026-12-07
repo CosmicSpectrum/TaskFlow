@@ -35,11 +35,13 @@ import {
   integer,
   jsonb,
   pgEnum,
+  pgSequence,
   pgTable,
   primaryKey,
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
   vector,
 } from 'drizzle-orm/pg-core';
@@ -83,6 +85,12 @@ export const articles = pgTable('articles', {
   currentVersionId: uuid('current_version_id').references((): AnyPgColumn => articleVersions.id),
   createdAt: createdAt(),
 });
+
+/**
+ * Numbers for new article ids (`kb-031`, …): see `nextArticleId`. The seed moves it past the highest
+ * seeded number.
+ */
+export const articleIdSequence = pgSequence('article_id_seq');
 
 /** Append-only: rows are never updated or deleted. */
 export const articleVersions = pgTable(
@@ -207,6 +215,8 @@ export const productChanges = pgTable(
 /**
  * "Outdated" is not stored (C4): compare `base_version_id` with `articles.current_version_id` at read
  * time. A regenerated proposal is found by the same (change_id, article_id).
+ * At most one PENDING proposal per (change, article): supersede or delete the old one before inserting
+ * its replacement. `create` proposals (article_id NULL) are not constrained.
  */
 export const proposals = pgTable(
   'proposals',
@@ -242,6 +252,9 @@ export const proposals = pgTable(
   (t) => [
     index('proposals_status_created_at_idx').on(t.status, t.createdAt),
     index('proposals_change_id_article_id_idx').on(t.changeId, t.articleId),
+    uniqueIndex('proposals_pending_change_id_article_id_unique')
+      .on(t.changeId, t.articleId)
+      .where(sql`${t.status} = 'pending'`),
     index('proposals_article_id_idx').on(t.articleId),
   ],
 );

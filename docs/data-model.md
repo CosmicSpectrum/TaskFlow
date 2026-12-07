@@ -20,7 +20,7 @@ erDiagram
   PROPOSALS ||--o{ LESSON_SOURCES : "feedback event"
 
   ARTICLES {
-    text id PK "kb-024, kb-031 for new"
+    text id PK "kb-024; new: kb- + article_id_seq"
     uuid current_version_id FK "nullable only while inserting"
     timestamptz created_at
   }
@@ -131,6 +131,7 @@ arrays in `@kb/shared` (`enums.ts`), the single source of truth; adding a value 
 
 - Every write (manual edit, accepted proposal, archive, rollback) inserts a new `ARTICLE_VERSIONS` row and moves `ARTICLES.current_version_id`. Version rows are never updated or deleted.
 - Insert order for a new article (circular FK): article with `current_version_id` NULL → version 1 → set the pointer, in one transaction.
+- New article ids come from the `article_id_seq` sequence (`nextArticleId` in `@kb/db`): `kb-` + the number zero-padded to 3 digits (`kb-031`, …, `kb-999`, `kb-1000`). Concurrent accepts never share an id; a rolled-back accept leaves a gap. The seed moves the sequence to the highest seeded number (idempotent).
 - Archive = a version with `status = archived`. Its chunks are removed, so it can't be cited. Rolling back restores it.
 - Rollback = a new version copied from an older one (`source = rollback`, `rolled_back_from_version_id` set).
 - `ARTICLE_CHUNKS` holds only the current version of active articles: retrieval always sees the latest approved knowledge base.
@@ -141,7 +142,8 @@ arrays in `@kb/shared` (`enums.ts`), the single source of truth; adding a value 
   1. Before the transaction: prepare and embed the chunks (C1).
   2. In one transaction: `SELECT … FROM articles WHERE id = :id FOR UPDATE` (concurrent writers of the same article queue here), compare `current_version_id` with the write's base version (mismatch → `409 OUTDATED`), insert the version with `version_no` = current + 1, move `current_version_id` to it, replace the chunks.
   3. Safety net: a `UNIQUE(article_id, version_no)` violation (`23505`) is also reported as `409 OUTDATED`, never a 500.
-- "Outdated" is never stored (C4): a pending proposal is outdated when `base_version_id ≠ articles.current_version_id`. Regenerate inserts a new proposal for the same change + article and marks the old one `superseded`.
+- "Outdated" is never stored (C4): a pending proposal is outdated when `base_version_id ≠ articles.current_version_id`. Regenerate marks the old proposal `superseded` and inserts the new one for the same change + article, in that order, in one transaction.
+- At most one **pending** proposal per (change, article): partial unique index on `PROPOSALS (change_id, article_id) WHERE status = 'pending'`. `create` proposals have a NULL `article_id` and are not constrained.
 - `UNIQUE(source, external_id)` on `PRODUCT_CHANGES` guarantees each change is processed once.
 - Changes received without an LLM key get `status = waiting_for_ai` and are enqueued when the worker starts with a key (C2).
 - Seeded articles get version 1 (`source = seed`, `author = seed`) with `created_at` = the article's original `updated_at` (UTC midnight), so "prefer the newer source" uses real dates. The seed is idempotent and creates no chunks.

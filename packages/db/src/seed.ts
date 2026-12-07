@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { ArticleCategorySchema, ArticleIdSchema } from '@kb/shared';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { Db } from './client.ts';
@@ -45,7 +45,8 @@ export function resolveDataDir(env: Record<string, string | undefined> = process
 /**
  * Idempotent seed: for each article not yet present, inserts the article, version 1 (source `seed`,
  * author `seed`, status active, created_at = the article's `updated_at`) and the current-version
- * pointer, in one transaction per article. Existing articles are left untouched.
+ * pointer, in one transaction per article. Existing articles are left untouched. Then moves
+ * `article_id_seq` to the highest article number, so new articles continue after it (`kb-031`).
  * Creates no chunks or embeddings (core/indexing backfills them) and ignores the changes CSV.
  */
 export async function seedArticles(
@@ -92,5 +93,9 @@ export async function seedArticles(
     (inserted ? result.inserted : result.skipped).push(article.id);
   }
 
+  // No-op without articles: setval(…, NULL) returns NULL and leaves the sequence alone.
+  await db.execute(
+    sql`SELECT setval('article_id_seq', max(substring(${articles.id} FROM 4)::int)) FROM ${articles}`,
+  );
   return result;
 }

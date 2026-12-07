@@ -3,6 +3,7 @@
  * (never by web). Query helpers live in `@kb/db/orm`; test helpers in `@kb/db/testing`.
  */
 export * from './schema.ts';
+export { formatArticleId, nextArticleId } from './article-ids.ts';
 export {
   createDb,
   type CreateDbOptions,

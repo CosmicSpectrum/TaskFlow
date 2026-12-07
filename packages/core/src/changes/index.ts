@@ -47,8 +47,9 @@ export function processChange(_deps: CoreDeps, _changeId: string): Promise<Proce
 
 /**
  * The `regenerate-proposal` job (C4): re-runs ONLY the drafting (+ validation, compliance) for the
- * proposal's change and article against the article's current version, saves a new pending proposal
- * and marks the old one `superseded`, in one transaction. No other article is re-drafted. A no-op if
+ * proposal's change and article against the article's current version, then in one transaction marks
+ * the old one `superseded` and saves the new pending proposal (in that order: at most one pending
+ * proposal per change + article). No other article is re-drafted. A no-op if
  * the old proposal is no longer pending. Returns the new proposal id (null when nothing was saved).
  * Specs: review-and-versioning.feature "Regenerating replaces an outdated proposal with a new one".
  */

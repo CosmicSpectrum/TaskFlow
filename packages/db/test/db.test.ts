@@ -5,7 +5,10 @@ import {
   articleChunks,
   articleVersions,
   articles,
+  formatArticleId,
+  nextArticleId,
   productChanges,
+  proposals,
   questions,
   reviewLessons,
 } from '../src/index.ts';
@@ -111,6 +114,13 @@ describe('seed', () => {
     expect(article?.versions).toHaveLength(1);
   });
 
+  it('continues new article ids after the highest seeded number', async () => {
+    await seedArticles(testDb.db); // re-seeding keeps the sequence where it belongs
+    expect(await nextArticleId(testDb.db)).toBe('kb-031');
+    expect(await nextArticleId(testDb.db)).toBe('kb-032');
+    expect(formatArticleId(1000)).toBe('kb-1000');
+  });
+
   it('creates no chunks', async () => {
     const [chunkCount] = await testDb.db.select({ n: count() }).from(articleChunks);
     expect(chunkCount?.n).toBe(0);
@@ -148,6 +158,30 @@ describe('constraints', () => {
 
     // The same external id from another source is a different change.
     await testDb.db.insert(productChanges).values({ ...change, source: 'manual' });
+  });
+
+  it('allows one pending proposal per (change, article); creates are not constrained', async () => {
+    const [change] = await testDb.db
+      .insert(productChanges)
+      .values({
+        source: 'manual',
+        externalId: crypto.randomUUID(),
+        description: 'Pending proposal uniqueness.',
+        publishedAt: new Date(),
+      })
+      .returning({ id: productChanges.id });
+    if (!change) throw new Error('insert failed');
+    const update = {
+      changeId: change.id,
+      type: 'update' as const,
+      articleId: 'kb-024',
+      rationale: 'r',
+    };
+    const create = { changeId: change.id, type: 'create' as const, rationale: 'r' };
+
+    await testDb.db.insert(proposals).values([{ ...update, status: 'superseded' }, update]);
+    expect(await pgErrorCode(testDb.db.insert(proposals).values(update))).toBe('23505');
+    await testDb.db.insert(proposals).values([create, create]);
   });
 
   it('requires a decline reason exactly when the outcome is declined', async () => {
