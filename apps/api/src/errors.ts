@@ -57,7 +57,9 @@ export function handleError(error: FastifyError, request: FastifyRequest, reply:
   }
 
   // Fastify's own request errors (malformed JSON, body too large, unsupported content type): keep
-  // their status. Only Fastify's, so another library's message can never reach the client.
+  // their status. So `VALIDATION_ERROR` can carry 413 or 415 here, a deliberate exception to
+  // `ERROR_HTTP_STATUS` (see the README). Only Fastify's, so another library's message can never
+  // reach the client.
   const { statusCode = 500 } = error;
   if (error.code?.startsWith('FST_') && statusCode < 500) {
     return send(statusCode, 'VALIDATION_ERROR', error.message);

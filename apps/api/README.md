@@ -16,15 +16,15 @@ The raw OpenAPI document is at `/api/docs/json`.
 
 ## Layout
 
-| File              | What it does                                                       |
-| ----------------- | ------------------------------------------------------------------ |
-| `src/app.ts`      | `buildApp({ config, db })`: the Fastify instance, without `listen` |
-| `src/routes.ts`   | registers every entry of `API_ROUTES` (`@kb/shared`)               |
-| `src/handlers.ts` | one handler per route; the compiler requires all of them           |
-| `src/errors.ts`   | maps everything thrown to the error envelope                       |
-| `src/security.ts` | helmet, CORS, rate limits                                          |
-| `src/docs.ts`     | OpenAPI and Swagger UI                                             |
-| `src/index.ts`    | entrypoint: listen and graceful shutdown                           |
+| File              | What it does                                                     |
+| ----------------- | ---------------------------------------------------------------- |
+| `src/app.ts`      | `buildApp({ config, db, queue })`: Fastify instance, no `listen` |
+| `src/routes.ts`   | registers every entry of `API_ROUTES` (`@kb/shared`)             |
+| `src/handlers.ts` | one handler per route; the compiler requires all of them         |
+| `src/errors.ts`   | maps everything thrown to the error envelope                     |
+| `src/security.ts` | helmet, CORS, rate limits                                        |
+| `src/docs.ts`     | OpenAPI and Swagger UI                                           |
+| `src/index.ts`    | entrypoint: listen and graceful shutdown                         |
 
 To add a route: add it to `API_ROUTES` in `@kb/shared`, then add its handler. It does not compile
 without one.
@@ -45,11 +45,17 @@ Every non-2xx response is `{ "error": { "code", "message", "details"? } }`.
 | 503      | `LLM_NOT_CONFIGURED` | an AI feature without `GOOGLE_API_KEY`                               |
 | 503      | `INTERNAL`           | `/health` only: database unreachable                                 |
 
+**One exception to `ERROR_HTTP_STATUS` in `@kb/shared`:** it maps `VALIDATION_ERROR` to 400, but a
+request Fastify refuses before validation keeps its own status (413 body too large, 415 unsupported
+content type) with that code. Clients should branch on `error.code`, not assume 400.
+
 ## Limits and security
 
-- Rate limits are per client IP, per minute, in memory: `POST /api/ask`
-  (`RATE_LIMIT_ASK_PER_MIN`), `POST /api/changes` (`RATE_LIMIT_CHANGES_PER_MIN`), and one shared
-  budget for everything else (`RATE_LIMIT_DEFAULT_PER_MIN`).
+- Rate limits are per client IP, per minute, in memory, in three budgets:
+  - `POST /api/ask`: `RATE_LIMIT_ASK_PER_MIN`
+  - `POST /api/changes` and `POST /api/proposals/:id/regenerate`, **together** (both queue LLM work,
+    C16): `RATE_LIMIT_CHANGES_PER_MIN`
+  - everything else: `RATE_LIMIT_DEFAULT_PER_MIN`
 - The client IP comes from `X-Forwarded-For`, trusting `TRUST_PROXY_HOPS` proxies.
 - CORS allows `WEB_ORIGIN` only.
 - Request bodies are limited to 512 kB.
