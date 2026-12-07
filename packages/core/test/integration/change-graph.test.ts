@@ -180,10 +180,10 @@ describe('processChange', () => {
       plan: [
         {
           type: 'create',
-          articleId: null,
+          articleId: '',
           title: 'Automation Run History',
           category: 'Automations',
-          replacementArticleId: null,
+          replacementArticleId: '',
           changeQuote: 'Open it from Automate > Run history.',
           rationale: 'No article covers run history.',
         },
@@ -223,8 +223,8 @@ describe('processChange', () => {
         {
           type: 'archive',
           articleId: 'kb-009',
-          title: null,
-          category: null,
+          title: '',
+          category: 'none',
           replacementArticleId: 'kb-008',
           changeQuote: 'guests can now edit items assigned to them',
           rationale: 'kb-009 contradicts the newer guest articles.',
@@ -301,10 +301,10 @@ describe('processChange', () => {
       plan: [
         {
           type: 'create',
-          articleId: null,
+          articleId: '',
           title: 'Automation Run History',
           category: 'Automations',
-          replacementArticleId: null,
+          replacementArticleId: '',
           changeQuote: 'Open it from Automate > Run history.',
           rationale: 'No article covers run history.',
         },
@@ -340,9 +340,9 @@ describe('processChange', () => {
         {
           type: 'archive',
           articleId: 'kb-019',
-          title: null,
-          category: null,
-          replacementArticleId: null,
+          title: '',
+          category: 'none',
+          replacementArticleId: '',
           changeQuote: 'The Classic Gantt view will be retired on January 15, 2027.',
           rationale: 'Classic Gantt is being retired.',
         },
@@ -399,10 +399,10 @@ describe('processChange', () => {
       plan: [
         {
           type: 'create',
-          articleId: null,
+          articleId: '',
           title: 'Automation Run History',
           category: 'Automations',
-          replacementArticleId: null,
+          replacementArticleId: '',
           changeQuote: 'Open it from Automate > Run history.',
           rationale: 'No article covers run history.',
         },
@@ -517,7 +517,7 @@ describe('processChange', () => {
       original,
     );
 
-    // The model reads the note and answers that it corrects nothing (correctsChangeId: null).
+    // The model reads the note and answers that it corrects nothing (correctsChangeId: "").
     const models = scriptChangeModels(chg001Script());
     const deps = createTestDeps({ db: testDb.db, models });
     const [mention] = await testDb.db

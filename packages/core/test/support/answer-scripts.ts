@@ -40,7 +40,7 @@ export function gradeRelevant(...articleIds: string[]): ScriptedReply {
     questionType: 'support',
     grades: gradedArticleIds(messages).map((articleId, i) => {
       const relevant = articleIds.includes(articleId);
-      return { source: i + 1, relevant, answers: relevant ? 'the question' : null };
+      return { source: i + 1, relevant, answers: relevant ? 'the question' : '' };
     }),
   });
 }
@@ -72,7 +72,7 @@ export function draft(spec: DraftSpec): ScriptedReply {
         const n = new RegExp(`<source n="(\\d+)" article="${articleId}"`).exec(prompt)?.[1];
         return { source: Number(n ?? 99), quote };
       }),
-      missingPart: spec.missingPart ?? null,
+      missingPart: spec.missingPart ?? '',
     };
   };
 }

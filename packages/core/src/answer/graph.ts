@@ -19,6 +19,8 @@ import {
   SearchQuerySchema,
   StandaloneQuestionSchema,
   VerdictSchema,
+  toAnswerDraft,
+  toGrade,
 } from './schemas.ts';
 import { type RelevantSource, type Source, newestFirst, toSource } from './sources.ts';
 
@@ -189,7 +191,8 @@ export function buildAnswerGraph(deps: CoreDeps, trace: TraceRecorder) {
         .invoke(
           gradeMessages({ question: state.standaloneQuestion, sources: state.retrieved }),
           step.config,
-        ),
+        )
+        .then(toGrade),
     );
     // Off-topic requests and injections end here: declined, never retried, never a gap (C9).
     if (graded.questionType !== 'support') {
@@ -237,7 +240,8 @@ export function buildAnswerGraph(deps: CoreDeps, trace: TraceRecorder) {
         .invoke(
           answerMessages({ question: state.standaloneQuestion, sources: state.relevant, retry }),
           step.config,
-        ),
+        )
+        .then(toAnswerDraft),
     );
     const drafts = state.drafts + 1;
     // The answer model can only decline as "not covered": off-topic and injection are decided at

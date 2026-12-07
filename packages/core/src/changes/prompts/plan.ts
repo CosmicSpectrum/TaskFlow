@@ -4,11 +4,13 @@
  * Inputs: the normalized change, the release note itself (both notes for a correction), today's date,
  * the screened candidates (affected ones with their full text), the reviewer lessons that apply, and
  * the article categories.
- * Output: `PlanSchema` below: zero or more actions (zero = no impact), each with a rationale.
+ * Output: `PlanSchema` below: zero or more actions (zero = no impact), each with a rationale. Mapped by
+ * `toPlan` ("" / "none" → null).
  */
-import { ARTICLE_CATEGORIES, PROPOSAL_TYPES } from '@kb/shared';
+import { ARTICLE_CATEGORIES, type ArticleCategory, PROPOSAL_TYPES } from '@kb/shared';
 import { z } from 'zod';
 
+import { blankToNull } from '../../llm/structured-output.ts';
 import type { NormalizedChange } from './normalize.ts';
 import { type ScreenResult, isScreenedAsAffected } from './screen.ts';
 import {
@@ -19,25 +21,54 @@ import {
   formatReviewerRules,
 } from './format.ts';
 
+/** The planned category of an update or archive (Gemini rejects "" in an enum). */
+const NO_CATEGORY = 'none';
+
+/** One action as the model returns it. Gemini-compatible: no nullable fields (`llm/structured-output.ts`). */
 const PlannedActionSchema = z.object({
   type: z.enum(PROPOSAL_TYPES),
-  articleId: z.string().nullable().describe('Target article for update/archive; null for create'),
-  title: z.string().nullable().describe('Create only: title of the new article'),
-  category: z.enum(ARTICLE_CATEGORIES).nullable().describe('Create only'),
+  articleId: z.string().describe('Target article for update/archive; "" for create'),
+  title: z.string().describe('Create only: title of the new article; "" otherwise'),
+  category: z
+    .enum([...ARTICLE_CATEGORIES, NO_CATEGORY])
+    .describe(`Create only: category of the new article; "${NO_CATEGORY}" otherwise`),
   replacementArticleId: z
     .string()
-    .nullable()
-    .describe('Archive only: the article readers should use instead, or null'),
+    .describe('Archive only: the article readers should use instead, or ""'),
   changeQuote: z
     .string()
     .describe('The sentence of the change, copied word for word, behind this action'),
   rationale: z.string().describe('Why this action, in one or two sentences for the reviewer'),
 });
-export type PlannedAction = z.infer<typeof PlannedActionSchema>;
+export type PlannedActionOutput = z.infer<typeof PlannedActionSchema>;
+
+/** A planned action: fields that don't apply to its type are null. */
+export type PlannedAction = Omit<
+  PlannedActionOutput,
+  'articleId' | 'title' | 'category' | 'replacementArticleId'
+> & {
+  articleId: string | null;
+  title: string | null;
+  category: ArticleCategory | null;
+  replacementArticleId: string | null;
+};
 
 export const PlanSchema = z.object({
   actions: z.array(PlannedActionSchema),
 });
+
+/** The model's plan with "" / "none" as null. */
+export function toPlan(output: z.infer<typeof PlanSchema>): { actions: PlannedAction[] } {
+  return {
+    actions: output.actions.map((action) => ({
+      ...action,
+      articleId: blankToNull(action.articleId),
+      title: blankToNull(action.title),
+      category: action.category === NO_CATEGORY ? null : action.category,
+      replacementArticleId: blankToNull(action.replacementArticleId),
+    })),
+  };
+}
 
 interface PlanPromptCandidate {
   articleId: string;

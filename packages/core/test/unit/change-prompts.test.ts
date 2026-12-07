@@ -48,7 +48,7 @@ describe('prompts', () => {
       },
     });
     expect(prompt).toContain('This note may correct CHG-001 (it mentions its id). Decide:');
-    expect(prompt).toContain('otherwise set it to null and normalize this note\nalone');
+    expect(prompt).toContain('otherwise set it to "" and normalize this note\nalone');
     expect(prompt).toContain('<earlier_note>\nStandard is 1,000.\n</earlier_note>');
   });
 

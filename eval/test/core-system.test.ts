@@ -68,7 +68,8 @@ const sourceNumber = (prompt: string, articleId: string) =>
 
 const NEW_LINE = '**Standard:** 1,500 actions per month';
 
-function normalized(correctsChangeId: string | null): changes.NormalizedChange {
+/** Normalize reply, as the model returns it ("" = corrects nothing). */
+function normalized(correctsChangeId: string): changes.NormalizedChangeOutput {
   return {
     title: 'Higher monthly automation limits',
     changeType: 'update',
@@ -89,7 +90,7 @@ function fakeModels() {
   return createFakeModelProvider({
     chat: {
       normalize: scripted((prompt) =>
-        normalized(prompt.includes('Correction to') ? 'CHG-001' : null),
+        normalized(prompt.includes('Correction to') ? 'CHG-001' : ''),
       ),
       screen: scripted((prompt) =>
         /^id: kb-024$/m.test(prompt)
@@ -101,9 +102,9 @@ function fakeModels() {
           {
             type: 'update',
             articleId: 'kb-024',
-            title: null,
-            category: null,
-            replacementArticleId: null,
+            title: '',
+            category: 'none',
+            replacementArticleId: '',
             changeQuote: 'monthly automation and integration action limits are increasing',
             rationale: 'kb-024 states the old limit.',
           },
@@ -126,7 +127,7 @@ function fakeModels() {
         citations: [
           { source: sourceNumber(prompt, 'kb-024'), quote: 'Standard: 1,500 actions per month' },
         ],
-        missingPart: null,
+        missingPart: '',
       })),
       verify: scripted(() => ({ supported: true, unsupportedClaims: [] })),
     },

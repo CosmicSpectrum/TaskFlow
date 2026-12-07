@@ -32,8 +32,9 @@ import {
   NormalizedChangeSchema,
   type NormalizePromptInput,
   normalizePrompt,
+  toNormalizedChange,
 } from './prompts/normalize.ts';
-import { type PlannedAction, PlanSchema, planPrompt } from './prompts/plan.ts';
+import { type PlannedAction, PlanSchema, planPrompt, toPlan } from './prompts/plan.ts';
 import { type ScreenResult, ScreenSchema, screenPrompt } from './prompts/screen.ts';
 
 /** Candidate articles per change (D9: k = 10). */
@@ -142,7 +143,8 @@ export function buildChangeGraph(deps: CoreDeps, trace: TraceRecorder) {
       deps.models
         .chat('normalize')
         .withStructuredOutput(NormalizedChangeSchema, { name: 'normalize' })
-        .invoke(normalizePrompt({ description: current.description, correction }), s.config),
+        .invoke(normalizePrompt({ description: current.description, correction }), s.config)
+        .then(toNormalizedChange),
     );
   }
 
@@ -223,7 +225,8 @@ export function buildChangeGraph(deps: CoreDeps, trace: TraceRecorder) {
             lessons: state.lessons,
           }),
           s.config,
-        ),
+        )
+        .then(toPlan),
     );
     const { actions, skipped, deferred } = await checkPlannedActions(deps, plan.actions, {
       candidates: state.candidates,

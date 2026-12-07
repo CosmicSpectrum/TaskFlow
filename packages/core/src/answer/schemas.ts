@@ -1,8 +1,11 @@
 import { z } from 'zod';
 
+import { blankToNull } from '../llm/structured-output.ts';
+
 /**
- * Structured outputs of the answer graph's model steps, validated with zod. Fields are `nullable`
- * rather than optional: Gemini's structured output handles explicit nulls more reliably.
+ * Structured outputs of the answer graph's model steps, validated with zod. Every field is required
+ * and none is nullable (Gemini's response schema rejects nullable types, `llm/structured-output.ts`):
+ * "none" is "", mapped to null by `toGrade` / `toAnswerDraft` right after the call.
  */
 
 /** Step `rewrite` (prompts/rewrite-question.ts). */
@@ -30,12 +33,23 @@ export const GradeSchema = z.object({
       relevant: z.boolean(),
       answers: z
         .string()
-        .nullable()
-        .describe('Which part of the question this source answers; null when not relevant.'),
+        .describe('Which part of the question this source answers; "" when not relevant.'),
     }),
   ),
 });
-export type Grade = z.infer<typeof GradeSchema>;
+type GradeOutput = z.infer<typeof GradeSchema>;
+/** A grading: `answers` is null when the source answers nothing. */
+export type Grade = Omit<GradeOutput, 'grades'> & {
+  grades: (Omit<GradeOutput['grades'][number], 'answers'> & { answers: string | null })[];
+};
+
+/** The model's grading with "" as null. */
+export function toGrade(output: GradeOutput): Grade {
+  return {
+    ...output,
+    grades: output.grades.map((g) => ({ ...g, answers: blankToNull(g.answers) })),
+  };
+}
 
 /**
  * Step `generate` (prompts/answer.ts). Citations name a source by its number; code fills in the
@@ -53,10 +67,16 @@ export const AnswerDraftSchema = z.object({
   ),
   missingPart: z
     .string()
-    .nullable()
-    .describe('Partial answers: short phrase naming what the sources do not cover.'),
+    .describe('Partial answers: short phrase naming what the sources do not cover; "" otherwise.'),
 });
-export type AnswerDraft = z.infer<typeof AnswerDraftSchema>;
+type AnswerDraftOutput = z.infer<typeof AnswerDraftSchema>;
+/** An answer draft: `missingPart` is null unless the model named one. */
+export type AnswerDraft = Omit<AnswerDraftOutput, 'missingPart'> & { missingPart: string | null };
+
+/** The model's draft with "" as null. */
+export function toAnswerDraft(output: AnswerDraftOutput): AnswerDraft {
+  return { ...output, missingPart: blankToNull(output.missingPart) };
+}
 
 /** Step `verify` (prompts/verify.ts). */
 export const VerdictSchema = z.object({
