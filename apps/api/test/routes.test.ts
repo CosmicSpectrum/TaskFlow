@@ -319,11 +319,11 @@ describe.each(Object.keys(API_ROUTES) as RouteName[])('%s', (name) => {
 
 describe('route specifics', () => {
   it('gives core the request logger and the shared dependencies', async () => {
-    coreMock('listGaps');
+    coreMock('getArticle');
 
-    await testApp().inject(request('listGaps'));
+    await testApp().inject(request('getArticle'));
 
-    const deps = vi.mocked(answer.listGaps).mock.calls[0]?.[0];
+    const deps = vi.mocked(kb.getArticle).mock.calls[0]?.[0];
     expect(Object.keys(deps ?? {}).sort()).toEqual(
       ['clock', 'config', 'db', 'logger', 'models', 'queue'].sort(),
     );
