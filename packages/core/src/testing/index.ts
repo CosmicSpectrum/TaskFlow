@@ -19,6 +19,13 @@ export {
   type ScriptedReply,
   type StructuredReply,
 } from './fake-chat.ts';
+export {
+  MODEL_OUTPUT_SCHEMAS,
+  geminiProblemsOf,
+  geminiResponseSchema,
+  geminiSchemaProblems,
+  structuredOutputSchemaNames,
+} from './gemini-schemas.ts';
 export { HashEmbeddings, hashEmbedding } from './fake-embeddings.ts';
 export {
   createFakeModelProvider,

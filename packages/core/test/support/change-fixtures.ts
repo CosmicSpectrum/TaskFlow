@@ -15,7 +15,8 @@ import {
 import { and, eq } from '@kb/db/orm';
 import type { ChangeStatus, ChangeType, ProposalEdit } from '@kb/shared';
 
-import type { NormalizedChange } from '../../src/changes/index.ts';
+import type { NormalizedChangeOutput } from '../../src/changes/index.ts';
+import type { PlannedActionOutput } from '../../src/changes/prompts/plan.ts';
 import type { LlmTask } from '../../src/llm/tasks.ts';
 import {
   type FakeModelProvider,
@@ -99,12 +100,15 @@ export async function insertFeedChange(
   return row.id;
 }
 
-/** Scripted normalize output. CHG-004's facts are the combined facts of both notes (D9). */
-export function normalizedFor(externalId: FeedChangeId): NormalizedChange {
+/**
+ * Scripted normalize output, as the model returns it ("" = no correction). CHG-004's facts are the
+ * combined facts of both notes (D9).
+ */
+export function normalizedFor(externalId: FeedChangeId): NormalizedChangeOutput {
   const base = {
     features: ['automations', 'integrations'],
     renames: [],
-    correctsChangeId: null,
+    correctsChangeId: '',
   };
   if (externalId === 'CHG-004') {
     return {
@@ -205,10 +209,10 @@ export function routedModel(
 
 /** What the scripted change graph "decides" for one run. */
 export interface ChangeScript {
-  normalized: NormalizedChange;
+  normalized: NormalizedChangeOutput;
   /** Affected articles with the screening evidence; every other candidate is unrelated. */
   affected: Record<string, { how?: 'contradicts' | 'incomplete' | 'obsolete'; quote: string }>;
-  plan: StructuredReply[];
+  plan: PlannedActionOutput[];
   /**
    * Draft replies per article id (or `new` for a create), consumed in order; the last one repeats.
    * Update drafts are `{ edits }`, create drafts the full article.
@@ -270,14 +274,14 @@ export function scriptChangeModels(script: ChangeScript): FakeModelProvider {
   });
 }
 
-/** A planned update action. */
-export function updateAction(articleId: string, changeQuote: string): StructuredReply {
+/** A planned update action, as the model returns it ("" / "none" = not applicable). */
+export function updateAction(articleId: string, changeQuote: string): PlannedActionOutput {
   return {
     type: 'update',
     articleId,
-    title: null,
-    category: null,
-    replacementArticleId: null,
+    title: '',
+    category: 'none',
+    replacementArticleId: '',
     changeQuote,
     rationale: `${articleId} states the old limits.`,
   };

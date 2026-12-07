@@ -66,10 +66,10 @@ function chg002Script(): ChangeScript {
       updateAction('kb-027', 'It lists every automation run on the board.'),
       {
         type: 'create',
-        articleId: null,
+        articleId: '',
         title: 'Automation Run History',
         category: 'Automations',
-        replacementArticleId: null,
+        replacementArticleId: '',
         changeQuote: 'Open it from Automate > Run history.',
         rationale: 'No article covers run history.',
       },

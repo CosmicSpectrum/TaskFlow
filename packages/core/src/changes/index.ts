@@ -24,7 +24,11 @@ export {
 } from './edits.ts';
 export { referencedChangeIds } from './corrections.ts';
 export { CANDIDATE_K, type ProcessChangeResult } from './graph.ts';
-export { NormalizedChangeSchema, type NormalizedChange } from './prompts/normalize.ts';
+export {
+  NormalizedChangeSchema,
+  type NormalizedChange,
+  type NormalizedChangeOutput,
+} from './prompts/normalize.ts';
 
 /**
  * The `process-change` job. Sets the change to `processing`, runs the graph, saves proposals with

@@ -8,13 +8,16 @@
  * - `confirmed`: the model already said the note corrects this change (second call): combine the facts;
  * - `unknown`: a list of earlier changes, so the model can spot a correction described in words ("the
  *   November 16 announcement").
- * Output: `NormalizedChangeSchema` below. Stored in `product_changes.normalized`.
+ * Output: `NormalizedChangeSchema` below, mapped by `toNormalizedChange` ("" → null). Stored in
+ * `product_changes.normalized`.
  */
 import { CHANGE_TYPES } from '@kb/shared';
 import { z } from 'zod';
 
+import { blankToNull } from '../../llm/structured-output.ts';
 import { delimit, formatBulletList } from './format.ts';
 
+/** The model's reply. Gemini-compatible: no nullable fields (`llm/structured-output.ts`). */
 export const NormalizedChangeSchema = z.object({
   title: z.string().describe('Short title of the change, e.g. "Higher monthly automation limits"'),
   changeType: z.enum(CHANGE_TYPES),
@@ -41,10 +44,19 @@ export const NormalizedChangeSchema = z.object({
     .describe('3 to 5 short queries to find affected help articles, including old names'),
   correctsChangeId: z
     .string()
-    .nullable()
-    .describe('Id of the earlier change this note corrects, as named above, or null'),
+    .describe('Id of the earlier change this note corrects, as named above, or "" if none'),
 });
-export type NormalizedChange = z.infer<typeof NormalizedChangeSchema>;
+export type NormalizedChangeOutput = z.infer<typeof NormalizedChangeSchema>;
+
+/** A normalized change: `correctsChangeId` is null when the note corrects nothing. */
+export type NormalizedChange = Omit<NormalizedChangeOutput, 'correctsChangeId'> & {
+  correctsChangeId: string | null;
+};
+
+/** The model's reply as a `NormalizedChange` ("" → null). */
+export function toNormalizedChange(output: NormalizedChangeOutput): NormalizedChange {
+  return { ...output, correctsChangeId: blankToNull(output.correctsChangeId) };
+}
 
 interface EarlierNote {
   externalId: string;
@@ -70,7 +82,7 @@ function formatCorrectionSection(input: NormalizePromptInput): string {
   const { correction } = input;
   if (correction.kind === 'unknown') {
     return `If the note says it corrects one of these earlier changes (by id, date or title), set correctsChangeId
-to that change's id. Otherwise set it to null.
+to that change's id. Otherwise set it to "".
 
 Earlier changes:
 ${formatBulletList(correction.earlierChanges.map((c) => `${c.externalId} (published ${c.publishedOn}): ${c.title}`))}`;
@@ -85,7 +97,7 @@ ${earlierNote}`;
   }
   const why = input.description.includes(externalId) ? ' (it mentions its id)' : '';
   return `This note may correct ${externalId}${why}. Decide: if it corrects it, combine both notes'
-facts and set correctsChangeId to "${externalId}"; otherwise set it to null and normalize this note
+facts and set correctsChangeId to "${externalId}"; otherwise set it to "" and normalize this note
 alone. Only mentioning an earlier change does not correct it.
 ${COMBINE_RULE}
 
