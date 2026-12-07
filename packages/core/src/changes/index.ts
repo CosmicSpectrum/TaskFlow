@@ -7,8 +7,19 @@
  * Persisting replaces the change's pending proposals in one transaction; proposals of a change that is
  * already superseded are saved as `superseded`.
  */
+import { productChanges, proposalLessons, proposals, reviewLessons } from '@kb/db';
+import { asc, eq } from '@kb/db/orm';
+import type { AppliedLesson } from '@kb/shared';
+
 import type { CoreDeps } from '../deps.ts';
-import { NotImplementedError } from '../errors.ts';
+import { LlmNotConfiguredError, NotFoundError } from '../errors.ts';
+import { TraceRecorder } from '../trace/recorder.ts';
+import { type ResolvedAction, draftAction } from './draft.ts';
+import { type ProcessChangeResult, runChangeGraph } from './graph.ts';
+import { firstActiveArticleInCategory, loadChange, loadCurrentVersions } from './load.ts';
+import { recordChangeError, saveRegeneratedProposal } from './persist.ts';
+import { isoDate } from './prompts/format.ts';
+import { NormalizedChangeSchema } from './prompts/normalize.ts';
 
 export {
   applyEdits,
@@ -18,17 +29,8 @@ export {
   type EditErrorKind,
 } from './edits.ts';
 export { referencedChangeIds } from './corrections.ts';
-
-const OWNER = 'B4 (core/changes, core/lessons)' as const;
-
-export interface ProcessChangeResult {
-  /** Final change status: `proposed` (≥ 1 proposal saved) or `no_impact`. */
-  status: 'proposed' | 'no_impact';
-  /** Ids of the proposals saved by this run. */
-  proposalIds: string[];
-  /** Drafts dropped after failing validation twice (C3), also recorded in `product_changes.error`. */
-  droppedDrafts: { articleId: string | null; error: string }[];
-}
+export { CANDIDATE_K, type ProcessChangeResult } from './graph.ts';
+export { NormalizedChangeSchema, type NormalizedChange } from './prompts/normalize.ts';
 
 /**
  * The `process-change` job. Sets the change to `processing`, runs the graph, saves proposals with
@@ -41,8 +43,17 @@ export interface ProcessChangeResult {
  * scenarios about processing: retries replace pending proposals, status outcomes, nothing reaches the
  * KB without a reviewer, validation retry/drop, lesson application and compliance).
  */
-export function processChange(_deps: CoreDeps, _changeId: string): Promise<ProcessChangeResult> {
-  throw new NotImplementedError('changes.processChange', OWNER);
+export async function processChange(
+  deps: CoreDeps,
+  changeId: string,
+): Promise<ProcessChangeResult> {
+  if (!deps.models.configured) throw new LlmNotConfiguredError('normalize');
+  const change = await loadChange(deps.db, changeId);
+  await deps.db
+    .update(productChanges)
+    .set({ status: 'processing', error: null })
+    .where(eq(productChanges.id, changeId));
+  return runChangeGraph(deps, { ...change, status: 'processing', error: null });
 }
 
 /**
@@ -51,11 +62,107 @@ export function processChange(_deps: CoreDeps, _changeId: string): Promise<Proce
  * the old one `superseded` and saves the new pending proposal (in that order: at most one pending
  * proposal per change + article). No other article is re-drafted. A no-op if
  * the old proposal is no longer pending. Returns the new proposal id (null when nothing was saved).
+ * The new draft applies the same lessons as the old proposal. If it fails validation twice, the old
+ * proposal stays pending and the error is recorded on the change.
  * Specs: review-and-versioning.feature "Regenerating replaces an outdated proposal with a new one".
  */
-export function regenerateProposal(
-  _deps: CoreDeps,
-  _proposalId: string,
+export async function regenerateProposal(
+  deps: CoreDeps,
+  proposalId: string,
 ): Promise<{ proposalId: string | null }> {
-  throw new NotImplementedError('changes.regenerateProposal', OWNER);
+  const [old] = await deps.db.select().from(proposals).where(eq(proposals.id, proposalId));
+  if (!old) throw new NotFoundError('proposal', proposalId);
+  if (old.status !== 'pending') return { proposalId: null };
+  if (!deps.models.configured) throw new LlmNotConfiguredError('draft');
+
+  const change = await loadChange(deps.db, old.changeId);
+  const normalized = NormalizedChangeSchema.safeParse(change.normalized);
+  if (!normalized.success) {
+    throw new Error(`change ${change.id} has no normalized facts to regenerate from`);
+  }
+  const corrected = change.supersedesChangeId
+    ? await loadChange(deps.db, change.supersedesChangeId)
+    : null;
+  const action = await regenerationAction(deps, old);
+  const lessons = await appliedLessons(deps, old.id);
+
+  const trace = new TraceRecorder({ clock: deps.clock });
+  await trace.step('regenerate', () => ({
+    replaces: old.id,
+    baseVersionId: action.type === 'create' ? null : action.article.versionId,
+  }));
+  const outcome = await draftAction(
+    {
+      deps,
+      change: normalized.data,
+      changeText: corrected
+        ? `${corrected.description}\n\n${change.description}`
+        : change.description,
+      today: isoDate(deps.clock.now()),
+      lessons,
+    },
+    action,
+  );
+  if (!outcome.ok) {
+    const target = outcome.articleId ?? 'a new article';
+    await recordChangeError(
+      deps.db,
+      change.id,
+      `Regenerated draft for ${target} dropped: ${outcome.error}`,
+    );
+    return { proposalId: null };
+  }
+
+  const newId = await saveRegeneratedProposal(deps, {
+    oldProposalId: old.id,
+    changeId: change.id,
+    draft: { ...outcome.proposal, trace: [...trace.toJSON(), ...outcome.proposal.trace] },
+    lessonIds: lessons.map((l) => l.id),
+  });
+  return { proposalId: newId };
+}
+
+type ProposalRow = typeof proposals.$inferSelect;
+
+/** The old proposal's action, re-targeted at the article's current version. */
+async function regenerationAction(deps: CoreDeps, old: ProposalRow): Promise<ResolvedAction> {
+  const changeQuote = old.evidence.find((e) => e.source === 'change')?.quote ?? '';
+  const articleQuote = old.evidence.find((e) => e.source === 'article')?.quote ?? '';
+
+  if (old.type === 'create') {
+    if (!old.proposed) throw new Error(`create proposal ${old.id} has no content`);
+    return {
+      type: 'create',
+      key: 'new-1',
+      title: old.proposed.title,
+      category: old.proposed.category,
+      example: await firstActiveArticleInCategory(deps.db, old.proposed.category),
+      rationale: old.rationale,
+      changeQuote,
+    };
+  }
+
+  if (!old.articleId) throw new Error(`${old.type} proposal ${old.id} has no article`);
+  const article = (await loadCurrentVersions(deps.db, [old.articleId])).get(old.articleId);
+  if (!article) throw new NotFoundError('article', old.articleId);
+  const common = {
+    key: article.articleId,
+    article,
+    rationale: old.rationale,
+    changeQuote,
+    articleQuote,
+  };
+  // The old archive rationale already names the replacement article, if any.
+  return old.type === 'update'
+    ? { type: 'update', ...common }
+    : { type: 'archive', ...common, replacementArticleId: null };
+}
+
+async function appliedLessons(deps: CoreDeps, proposalId: string): Promise<AppliedLesson[]> {
+  return deps.db
+    .select({ id: reviewLessons.id, rule: reviewLessons.rule })
+    .from(proposalLessons)
+    .innerJoin(reviewLessons, eq(reviewLessons.id, proposalLessons.lessonId))
+    .where(eq(proposalLessons.proposalId, proposalId))
+    .orderBy(asc(reviewLessons.createdAt), asc(reviewLessons.id));
 }
