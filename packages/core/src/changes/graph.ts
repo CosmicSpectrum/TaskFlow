@@ -86,14 +86,13 @@ function changeTextOf(state: Pick<ChangeGraphStateValue, 'change' | 'corrected'>
     : state.change.description;
 }
 
-/** Builds and runs the graph for one change. */
-export async function runChangeGraph(
-  deps: CoreDeps,
-  change: ChangeRow,
-): Promise<ProcessChangeResult> {
-  const trace = new TraceRecorder({ clock: deps.clock });
+/**
+ * The change graph (D9) for one change; diagram (Mermaid, from `drawMermaid()`) and nodes in
+ * `./README.md`. Every model call records a `TraceRecorder` step on `trace`.
+ */
+export function buildChangeGraph(deps: CoreDeps, trace: TraceRecorder) {
   const today = toIsoDate(deps.clock.now());
-  const log = deps.logger.child({ changeId: change.id });
+  const logFor = (change: ChangeRow) => deps.logger.child({ changeId: change.id });
 
   async function normalizeChange(
     state: ChangeGraphStateValue,
@@ -231,7 +230,7 @@ export async function runChangeGraph(
       futureDate: earliestFutureEffectiveDate(normalized, today),
     });
     if (skipped.length > 0 || deferred.length > 0) {
-      log.warn({ skipped, deferred }, 'plan corrected by code');
+      logFor(state.change).warn({ skipped, deferred }, 'plan corrected by code');
       // `deferred`: archives turned into updates with a notice, because the change is in the future.
       await trace.step('plan:checked', () => ({ skipped, deferred }));
     }
@@ -277,11 +276,11 @@ export async function runChangeGraph(
               .join('\n'),
       missingFields: fieldsMissingFromChange(state.change, normalized),
     });
-    log.info({ ...saved, dropped: dropped.length }, 'change processed');
+    logFor(state.change).info({ ...saved, dropped: dropped.length }, 'change processed');
     return { result: { ...saved, droppedDrafts: dropped } };
   }
 
-  const graph = new StateGraph(ChangeGraphState)
+  return new StateGraph(ChangeGraphState)
     .addNode('normalizeChange', normalizeChange)
     .addNode('retrieveLessons', retrieveLessonsForChange)
     .addNode('findCandidates', findCandidates)
@@ -302,8 +301,15 @@ export async function runChangeGraph(
     .addEdge('draftActions', 'persistProposals')
     .addEdge('persistProposals', END)
     .compile();
+}
 
-  const final = await graph.invoke({ change });
+/** Builds and runs the graph for one change. */
+export async function runChangeGraph(
+  deps: CoreDeps,
+  change: ChangeRow,
+): Promise<ProcessChangeResult> {
+  const trace = new TraceRecorder({ clock: deps.clock });
+  const final = await buildChangeGraph(deps, trace).invoke({ change });
   return requirePresent(final.result, 'result');
 }
 
