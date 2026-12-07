@@ -1,0 +1,26 @@
+{
+  "name": "@kb/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Domain and AI logic (graphs, retrieval, KB services, queue). Filled in step 0e.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@kb/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@kb/db": "workspace:*",
+    "@kb/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

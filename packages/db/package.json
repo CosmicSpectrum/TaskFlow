@@ -1,0 +1,22 @@
+{
+  "name": "@kb/db",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Drizzle schema, client, migrations and seed. Filled in step 0d.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@kb/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}
