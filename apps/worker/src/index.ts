@@ -8,7 +8,7 @@ import { createDb } from '@kb/db';
 import { parseConfig } from '@kb/shared';
 import { pino } from 'pino';
 
-import { startJobs } from './jobs.ts';
+import { startJobs, watchFailedChanges } from './jobs.ts';
 
 const config = parseConfig(process.env);
 const logger = pino({ name: 'worker', level: config.LOG_LEVEL });
@@ -58,6 +58,7 @@ process.once('SIGINT', (signal) => void shutdown(signal));
 
 try {
   await startJobs(deps);
+  await watchFailedChanges(deps, jobQueue);
 } catch (error) {
   logger.fatal({ err: error }, 'worker failed to start');
   await shutdown('error', 1);
