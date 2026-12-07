@@ -53,7 +53,8 @@ export interface WorkOptions {
  * Contract for implementations:
  * - `enqueue` validates the payload against `JOB_PAYLOAD_SCHEMAS[job]` and throws on invalid input.
  * - `enqueue` returns the job id, or `null` when an equivalent job (same singleton key) is already
- *   queued or active.
+ *   queued or active. Exception in pg-boss: `backfill-embeddings` collapses only into a job that is
+ *   still waiting, so work written during a run is not missed (`./policies.ts`).
  * - With `executor`, the insert participates in that transaction (rolled back with it).
  * - Retries with backoff and a dead-letter for jobs that fail every retry. Handlers get `attempt` and
  *   `isLastAttempt` in `JobContext`; `process-change` sets the change to `failed` when an attempt
