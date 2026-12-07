@@ -5,10 +5,10 @@
  * Validation retry/drop and compliance warnings are covered by the Gherkin specs
  * (proposals.spec.ts, learning-loop.spec.ts).
  */
-import { type DbExecutor, productChanges, proposalLessons, proposals, seedArticles } from '@kb/db';
+import { productChanges, proposalLessons, proposals, seedArticles } from '@kb/db';
 import { eq } from '@kb/db/orm';
 import { type TestDatabase, resetDatabase, startTestDatabase } from '@kb/db/testing';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { applyEdits, processChange, regenerateProposal } from '../../src/changes/index.ts';
 import { LlmNotConfiguredError } from '../../src/errors.ts';
@@ -31,25 +31,6 @@ import {
   scriptChangeModels,
   updateAction,
 } from '../support/change-fixtures.ts';
-
-// `kb.markSupersededForChange` is B1's; until it lands, a minimal stand-in with the documented
-// behaviour (pending proposals of the change become superseded) lets the correction paths run.
-vi.mock('../../src/kb/index.ts', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  const { proposals } = await import('@kb/db');
-  const { and, eq } = await import('@kb/db/orm');
-  return {
-    ...actual,
-    markSupersededForChange: async (executor: DbExecutor, changeId: string) => {
-      const rows = await executor
-        .update(proposals)
-        .set({ status: 'superseded' })
-        .where(and(eq(proposals.changeId, changeId), eq(proposals.status, 'pending')))
-        .returning({ id: proposals.id });
-      return rows.length;
-    },
-  };
-});
 
 let testDb: TestDatabase;
 
