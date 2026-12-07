@@ -339,16 +339,22 @@ export async function runChangeGraph(
     .addNode('persistProposals', persistProposals)
     .addNode('failChange', failChange)
     .addEdge(START, 'normalizeChange')
-    .addConditionalEdges('normalizeChange', (state) =>
-      state.failure ? 'failChange' : 'retrieveLessons',
+    .addConditionalEdges(
+      'normalizeChange',
+      (state) => (state.failure ? 'failChange' : 'retrieveLessons'),
+      ['failChange', 'retrieveLessons'],
     )
     .addEdge('retrieveLessons', 'findCandidates')
     .addEdge('findCandidates', 'screenCandidates')
     .addEdge('screenCandidates', 'planActions')
-    .addConditionalEdges('planActions', (state) => {
-      if (state.failure) return 'failChange';
-      return state.actions.length > 0 ? 'draftActions' : 'persistProposals';
-    })
+    .addConditionalEdges(
+      'planActions',
+      (state) => {
+        if (state.failure) return 'failChange';
+        return state.actions.length > 0 ? 'draftActions' : 'persistProposals';
+      },
+      ['failChange', 'draftActions', 'persistProposals'],
+    )
     .addEdge('draftActions', 'persistProposals')
     .addEdge('persistProposals', END)
     .addEdge('failChange', END)
