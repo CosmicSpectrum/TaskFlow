@@ -49,6 +49,7 @@ Status legend: **Locked** = decided, **Open** = under discussion.
 | **Flows** | (1) **Answer graph**: answering support questions, including a verification/judge step before replying to enforce "a wrong answer is worse than no answer". (2) **Change graph**: product change → knowledge-base proposals. The learning loop may add a small third step (see D10). |
 | **Why** | Each step's input/output is persisted, so every answer and proposal is explainable. Steps are unit-testable. Bounded cost and latency, retries under our control. Reasoning happens inside the steps. |
 | **Human in the loop** | Lives in the DB as a review queue, not as a paused graph. Proposals can wait days; review is a normal API call. No LangGraph checkpointing needed. |
+| **Cost (user's own reason, 2026-12-07)** | Development and eval runs are paid out of the user's own budget. A fixed graph has a known worst-case number of LLM calls per question and per change; a ReAct loop decides its own number of steps and can quietly burn the budget during local testing and repeated eval runs. |
 | **Considered** | ReAct agent with KB search tools (harder to test and explain, unbounded cost). Vercel AI SDK (lighter, excellent TS; we preferred LangChain's standardized multi-provider abstractions). Raw provider SDKs (more glue code). |
 
 ### D4. Model per task
