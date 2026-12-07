@@ -111,13 +111,14 @@ describe('thinking level per task (C20)', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it('defaults: minimal for short judgements and rewrites, the provider default for the rest', () => {
+  it('defaults: minimal for short judgements and rewrites, low for answer and normalize, the provider default for the rest', () => {
     const config = parseConfig({});
     for (const task of ['grade', 'verify', 'rewrite', 'screen', 'compliance'] as const) {
       expect(thinkingLevelForTask(config, task)).toBe('minimal');
     }
     expect(thinkingLevelForTask(config, 'normalize')).toBe('low');
-    for (const task of ['answer', 'plan', 'draft', 'lesson', 'judge'] as const) {
+    expect(thinkingLevelForTask(config, 'answer')).toBe('low');
+    for (const task of ['plan', 'draft', 'lesson', 'judge'] as const) {
       expect(thinkingLevelForTask(config, task)).toBe('default');
     }
     expect(Object.keys(TASK_THINKING_DEFAULTS).sort()).toEqual([...LLM_TASKS].sort());
@@ -126,7 +127,8 @@ describe('thinking level per task (C20)', () => {
   it('sends a thinking level to Gemini 3+ and nothing for `default`', () => {
     expect(thinking({}, 'grade')).toEqual({ thinkingLevel: 'MINIMAL' });
     expect(thinking({}, 'normalize')).toEqual({ thinkingLevel: 'LOW' });
-    expect(thinking({}, 'answer')).toBeUndefined();
+    expect(thinking({}, 'answer')).toEqual({ thinkingLevel: 'LOW' });
+    expect(thinking({ THINKING_LEVEL_ANSWER: 'default' }, 'answer')).toBeUndefined();
     expect(thinking({}, 'draft')).toBeUndefined();
   });
 

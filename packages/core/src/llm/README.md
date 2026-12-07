@@ -6,7 +6,7 @@ branch in `createModelProvider`.
 
 | Task         | Used by                                       | Env variable       | Temperature variable       | Default model           | Thinking (default) | Why                                                                                          |
 | ------------ | --------------------------------------------- | ------------------ | -------------------------- | ----------------------- | ------------------ | -------------------------------------------------------------------------------------------- |
-| `answer`     | answer graph: generate the cited answer       | `MODEL_ANSWER`     | `MODEL_ANSWER_TEMPERATURE` | `gemini-3.8-flash`      | provider default   | High volume, latency-sensitive, must stay faithful to sources.                               |
+| `answer`     | answer graph: generate the cited answer       | `MODEL_ANSWER`     | `MODEL_ANSWER_TEMPERATURE` | `gemini-3.8-flash`      | `low`              | High volume, latency-sensitive, must stay faithful to sources.                               |
 | `rewrite`    | answer graph: follow-up → standalone question | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | minimal            | D7: a cheap rewrite step, only when there is history.                                        |
 | `grade`      | answer graph: relevance of all chunks         | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | minimal            | A short judgement on the latency path of every question (C20: was `MODEL_ANSWER`).           |
 | `verify`     | answer graph: LLM judge after quote check     | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | minimal            | Runs on every answer; the deterministic quote check does the rest (C20: was `MODEL_ANSWER`). |
@@ -37,7 +37,8 @@ branch in `createModelProvider`.
   (0 / 1,024 / 8,192 / 24,576 tokens; Pro models at least 128) for 2.x. `ChatGoogleGenerativeAI`
   takes it as a constructor field and puts it in every request's `generationConfig` (unit test with
   `fetch` stubbed). `normalize` defaults to `low`: it runs on the draft model, where `minimal` may not
-  be supported.
+  be supported. `answer` defaults to `low` since live run 2: at the provider default, answers over
+  conflicting sources thought for 20–67 s; at `low` the same answers took 6–10 s, still correct.
 - **Judge timeout (C20):** `grade`, `verify` and `compliance` run through `invokeWithTimeout`:
   LangChain's per-call `timeout` (`JUDGE_TIMEOUT_MS` = 20 s, which becomes the call's abort signal),
   retried once on timeout (`TimeoutError`), then the error is thrown as before. Other errors and a

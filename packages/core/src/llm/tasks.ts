@@ -75,10 +75,12 @@ export type ThinkingConfigKey = `THINKING_LEVEL_${Uppercase<LlmTask>}`;
  * model: grade and screen share a model but not a need. Short judgements and rewrites think as
  * little as possible (they sat on the answer's latency path: 4–63 s for tiny inputs); the steps
  * whose quality matters most keep the provider default. `normalize` runs on the draft model, where
- * `minimal` may not be supported, so it gets `low`.
+ * `minimal` may not be supported, so it gets `low`. `answer` gets `low` too: at the default, answers
+ * over conflicting sources thought for up to 67 s (8.3k thinking tokens); at `low` the same answers
+ * took 6–10 s (live run 2).
  */
 export const TASK_THINKING_DEFAULTS = {
-  answer: 'default',
+  answer: 'low',
   rewrite: 'minimal',
   grade: 'minimal',
   verify: 'minimal',
