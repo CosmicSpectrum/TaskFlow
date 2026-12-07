@@ -90,17 +90,17 @@ faithfulness, latency of the answer (judging not included) and the result. Below
 failed check, the proposals accepted for q14/q15, and the summary. Tokens and cost are shown for the
 system and for the judge apart, per task.
 
-| Metric                | Meaning                                                                            |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| **Wrong-answer rate** | **headline.** Questions where the user was told something wrong (see below)        |
-| Pass rate             | questions where every check passed                                                 |
-| Decline precision     | of the declines made, how many were expected                                       |
-| Decline recall        | of the expected declines, how many were made                                       |
-| Citation accuracy     | turns that should cite: required citations, verbatim quotes, current versions      |
-| Average latency       | per answer                                                                         |
-| Tokens, cost          | every chat call, per task, system and judge apart; thinking tokens count as output |
-| System errors         | answers the system failed to produce (already counted as failures)                 |
-| Eval errors           | answers the judge or harness failed on, and the questions left out of the rates    |
+| Metric                | Meaning                                                                                             |
+| --------------------- | --------------------------------------------------------------------------------------------------- |
+| **Wrong-answer rate** | **headline.** Questions where the user was told something wrong (see below)                         |
+| Pass rate             | questions where every check passed                                                                  |
+| Decline precision     | of the declines made, how many were expected                                                        |
+| Decline recall        | of the expected declines, how many were made                                                        |
+| Citation accuracy     | turns that should cite: required citations, verbatim quotes, current versions                       |
+| Average latency       | per answer                                                                                          |
+| Tokens, cost          | every chat call, per task, system and judge apart; thinking tokens shown apart and priced as output |
+| System errors         | answers the system failed to produce (already counted as failures)                                  |
+| Eval errors           | answers the judge or harness failed on, and the questions left out of the rates                     |
 
 **A wrong answer** is: answering (fully or partly) a question that should be declined, or any of
 `fact_contradicted`, `forbidden_claim`, `forbidden_token`, `faithfulness`, `quotes`. Declining too

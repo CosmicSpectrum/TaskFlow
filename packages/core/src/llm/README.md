@@ -1,23 +1,23 @@
 # core/llm — models per task
 
 Every LLM call belongs to one **task**; the task picks the model and its optional temperature from env
-(D4, C11). Switching a model is an env change; switching provider is a new branch in
-`createModelProvider`.
+(D4, C11) and its thinking level (C20). Switching a model is an env change; switching provider is a new
+branch in `createModelProvider`.
 
-| Task         | Used by                                       | Env variable       | Temperature variable       | Default model           | Why                                                                |
-| ------------ | --------------------------------------------- | ------------------ | -------------------------- | ----------------------- | ------------------------------------------------------------------ |
-| `answer`     | answer graph: generate the cited answer       | `MODEL_ANSWER`     | `MODEL_ANSWER_TEMPERATURE` | `gemini-3.8-flash`      | High volume, latency-sensitive, must stay faithful to sources.     |
-| `rewrite`    | answer graph: follow-up → standalone question | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | D7: a cheap rewrite step, only when there is history.              |
-| `grade`      | answer graph: relevance of all chunks         | `MODEL_ANSWER`     | `MODEL_ANSWER_TEMPERATURE` | `gemini-3.8-flash`      | Decides decline vs answer; on the latency path of every question.  |
-| `verify`     | answer graph: LLM judge after quote check     | `MODEL_ANSWER`     | `MODEL_ANSWER_TEMPERATURE` | `gemini-3.8-flash`      | Runs on every answer; the deterministic quote check does the rest. |
-| `normalize`  | change graph: structured change, corrections  | `MODEL_DRAFT`      | `MODEL_DRAFT_TEMPERATURE`  | `gemini-4-hydrogen`     | Once per change; its output steers every later step.               |
-| `screen`     | change graph: per candidate article           | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | Runs per article per change: dominates cost at 1,000 articles.     |
-| `plan`       | change graph: create / update / archive plan  | `MODEL_DRAFT`      | `MODEL_DRAFT_TEMPERATURE`  | `gemini-4-hydrogen`     | Low volume, quality matters most.                                  |
-| `draft`      | change graph: targeted edits / new article    | `MODEL_DRAFT`      | `MODEL_DRAFT_TEMPERATURE`  | `gemini-4-hydrogen`     | Low volume, quality matters most.                                  |
-| `compliance` | change graph: does a draft break a lesson?    | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | D10: a flash-lite judge.                                           |
-| `lesson`     | learning loop: feedback → one general rule    | `MODEL_DRAFT`      | `MODEL_DRAFT_TEMPERATURE`  | `gemini-4-hydrogen`     | Generalizing feedback well is the hard part of the loop.           |
-| `judge`      | eval: answer facts / proposal quality         | `MODEL_JUDGE`      | `MODEL_JUDGE_TEMPERATURE`  | `gemini-4-hydrogen`     | A judge should be at least as strong as what it judges.            |
-| embeddings   | indexing, retrieval, lessons                  | `MODEL_EMBEDDINGS` | —                          | `gemini-embedding-001`  | 768 dims, separate `RETRIEVAL_QUERY` / `RETRIEVAL_DOCUMENT`.       |
+| Task         | Used by                                       | Env variable       | Temperature variable       | Default model           | Thinking (default) | Why                                                                                          |
+| ------------ | --------------------------------------------- | ------------------ | -------------------------- | ----------------------- | ------------------ | -------------------------------------------------------------------------------------------- |
+| `answer`     | answer graph: generate the cited answer       | `MODEL_ANSWER`     | `MODEL_ANSWER_TEMPERATURE` | `gemini-3.8-flash`      | provider default   | High volume, latency-sensitive, must stay faithful to sources.                               |
+| `rewrite`    | answer graph: follow-up → standalone question | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | minimal            | D7: a cheap rewrite step, only when there is history.                                        |
+| `grade`      | answer graph: relevance of all chunks         | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | minimal            | A short judgement on the latency path of every question (C20: was `MODEL_ANSWER`).           |
+| `verify`     | answer graph: LLM judge after quote check     | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | minimal            | Runs on every answer; the deterministic quote check does the rest (C20: was `MODEL_ANSWER`). |
+| `normalize`  | change graph: structured change, corrections  | `MODEL_DRAFT`      | `MODEL_DRAFT_TEMPERATURE`  | `gemini-4-hydrogen`     | low                | Once per change; its output steers every later step.                                         |
+| `screen`     | change graph: per candidate article           | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | minimal            | Runs per article per change: dominates cost at 1,000 articles.                               |
+| `plan`       | change graph: create / update / archive plan  | `MODEL_DRAFT`      | `MODEL_DRAFT_TEMPERATURE`  | `gemini-4-hydrogen`     | provider default   | Low volume, quality matters most.                                                            |
+| `draft`      | change graph: targeted edits / new article    | `MODEL_DRAFT`      | `MODEL_DRAFT_TEMPERATURE`  | `gemini-4-hydrogen`     | provider default   | Low volume, quality matters most.                                                            |
+| `compliance` | change graph: does a draft break a lesson?    | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | minimal            | D10: a flash-lite judge.                                                                     |
+| `lesson`     | learning loop: feedback → one general rule    | `MODEL_DRAFT`      | `MODEL_DRAFT_TEMPERATURE`  | `gemini-4-hydrogen`     | provider default   | Generalizing feedback well is the hard part of the loop.                                     |
+| `judge`      | eval: answer facts / proposal quality         | `MODEL_JUDGE`      | `MODEL_JUDGE_TEMPERATURE`  | `gemini-4-hydrogen`     | provider default   | A judge should be at least as strong as what it judges.                                      |
+| embeddings   | indexing, retrieval, lessons                  | `MODEL_EMBEDDINGS` | —                          | `gemini-embedding-001`  | —                  | 768 dims, separate `RETRIEVAL_QUERY` / `RETRIEVAL_DOCUMENT`.                                 |
 
 ## Behaviour
 
@@ -28,6 +28,20 @@ Every LLM call belongs to one **task**; the task picks the model and its optiona
 - **Temperature: provider default (C11).** Each chat model uses the optional temperature next to its
   model variable (table above). Unset = no temperature is passed, so the provider default applies
   (Google recommends the default for Gemini 3+).
+- **Thinking: per task (C20).** Gemini bills thinking tokens as output and thinks by default, which
+  made tiny judgements slow (grade 6–12 s, verify 4–63 s in live run 1). Each task has a code default
+  (table above, `TASK_THINKING_DEFAULTS`), overridable per task with `THINKING_LEVEL_<TASK>`
+  (`default | minimal | low | medium | high`; `default` = send nothing). Per task, not per model:
+  grade and screen share a model but not a need. `geminiThinkingConfig` maps a level to Gemini's
+  `thinkingConfig`: `thinkingLevel` (`MINIMAL` … `HIGH`) for Gemini 3 and later, `thinkingBudget`
+  (0 / 1,024 / 8,192 / 24,576 tokens; Pro models at least 128) for 2.x. `ChatGoogleGenerativeAI`
+  takes it as a constructor field and puts it in every request's `generationConfig` (unit test with
+  `fetch` stubbed). `normalize` defaults to `low`: it runs on the draft model, where `minimal` may not
+  be supported.
+- **Judge timeout (C20):** `grade`, `verify` and `compliance` run through `invokeWithTimeout`:
+  LangChain's per-call `timeout` (`JUDGE_TIMEOUT_MS` = 20 s, which becomes the call's abort signal),
+  retried once on timeout (`TimeoutError`), then the error is thrown as before. Other errors and a
+  caller's own abort are not retried here.
 - **Retries:** LangChain's built-in `AsyncCaller` (p-retry, exponential backoff 1 s, 2 s, 4 s, 8 s with
   random jitter ×[1, 2), 4 retries). We only replace its failure classifier (`retry.ts`), which is
   provider-neutral and decides by HTTP status (`status`, `statusCode`, `response.status`, or Gemini's
@@ -47,7 +61,11 @@ Every LLM call belongs to one **task**; the task picks the model and its optiona
   `MODEL_OUTPUT_SCHEMAS` (`@kb/core/testing`) and checked against Gemini, after LangChain's own
   conversion, by `test/unit/gemini-response-schemas.test.ts` (eval's judge in `eval/test/judge.test.ts`).
 - **Token usage:** run model calls inside a `TraceRecorder` step and pass `step.config` to `invoke`; a
-  callback sums `usage_metadata` (works through `withStructuredOutput`).
+  callback sums `usage_metadata` (works through `withStructuredOutput`). Every step records
+  `inputTokens`, `outputTokens` (the visible reply) and `thinkingTokens` (C20). `@langchain/google-genai`
+  2.3.8 drops Gemini's `thoughtsTokenCount` but keeps it in `total_tokens`, so `readUsage` takes
+  thinking = total − input − output (or `output_token_details.reasoning` for providers that count it
+  inside the output). Billed output = output + thinking.
 - **Token estimates** (`estimateTokens`, ~4 chars per token) are for budgets only (chunk cap, history
   window).
 - **Embeddings:** `gemini-embedding-001` truncated to 768 dims (`outputDimensionality`). Vectors are
