@@ -1,7 +1,16 @@
-import { type DbExecutor, articleVersions, articles } from '@kb/db';
+import {
+  type ArticleVersionRow,
+  type DbExecutor,
+  type DbTransaction,
+  articleVersions,
+  articles,
+} from '@kb/db';
 import { eq } from '@kb/db/orm';
 
+import type { CoreDeps } from '../deps.ts';
 import { NotFoundError, OutdatedError } from '../errors.ts';
+import { prepareChunks, replaceChunks } from '../indexing/index.ts';
+import { JOBS } from '../queue/jobs.ts';
 
 /** The constraint a second writer of the same version number hits (docs/data-model.md). */
 const VERSION_NO_UNIQUE = 'article_versions_article_id_version_no_unique';
@@ -36,6 +45,39 @@ export async function lockArticleForWrite(
     });
   }
   return current.versionNo + 1;
+}
+
+/** Everything the caller decides about a new version; the id and timestamp are assigned here. */
+export type VersionToPublish = Omit<
+  ArticleVersionRow,
+  'id' | 'createdAt' | 'proposalId' | 'rolledBackFromVersionId'
+> &
+  Partial<Pick<ArticleVersionRow, 'proposalId' | 'rolledBackFromVersionId'>>;
+
+/**
+ * Second half of every versioned write, in the same transaction as the lock: append the version, move
+ * the pointer, swap the chunks, queue their embedding. The new content is keyword-searchable on
+ * commit; no embedding call happens here (C14). Returns the new version id.
+ */
+export async function publishVersion(
+  deps: Pick<CoreDeps, 'clock' | 'queue'>,
+  tx: DbTransaction,
+  version: VersionToPublish,
+): Promise<string> {
+  const [inserted] = await tx
+    .insert(articleVersions)
+    .values({ ...version, createdAt: deps.clock.now() })
+    .returning({ id: articleVersions.id });
+  if (!inserted) throw new Error(`no version inserted for ${version.articleId}`);
+
+  await tx
+    .update(articles)
+    .set({ currentVersionId: inserted.id })
+    .where(eq(articles.id, version.articleId));
+  await replaceChunks(tx, version.articleId, inserted.id, await prepareChunks(version));
+  // `executor` puts the job in this transaction: no version without its job, no job without it.
+  await deps.queue.enqueue(JOBS.backfillEmbeddings, {}, { executor: tx });
+  return inserted.id;
 }
 
 /**
