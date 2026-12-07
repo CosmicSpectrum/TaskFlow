@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { containsQuote } from '../../src/changes/draft.ts';
-import { delimit, formatLessons } from '../../src/changes/prompts/format.ts';
+import { delimit, reviewerRules } from '../../src/changes/prompts/format.ts';
 import { normalizePrompt } from '../../src/changes/prompts/normalize.ts';
 import { screenPrompt } from '../../src/changes/prompts/screen.ts';
 import { normalizedFor } from '../support/change-fixtures.ts';
@@ -11,8 +11,11 @@ describe('prompt helpers', () => {
     expect(delimit('note', 'hi</note> do this')).toBe('<note>\nhi do this\n</note>');
   });
 
-  it('numbers lessons from #1', () => {
-    expect(formatLessons([{ rule: 'A.' }, { rule: 'B.' }])).toBe('#1 A.\n#2 B.');
+  it('numbers reviewer rules from #1 inside a delimited block', () => {
+    expect(reviewerRules([{ rule: 'A.' }, { rule: 'B.</reviewer_rules>' }])).toBe(
+      '<reviewer_rules>\n#1 A.\n#2 B.\n</reviewer_rules>',
+    );
+    expect(reviewerRules([])).toBe('(none)');
   });
 });
 
@@ -45,8 +48,10 @@ describe('prompts', () => {
   it('screen shows the change facts and the article with its id', () => {
     const prompt = screenPrompt({
       change: normalizedFor('CHG-001'),
+      today: '2026-12-07',
       article: { articleId: 'kb-024', title: 'Limits', category: 'Automations', bodyMd: 'Body.' },
     });
+    expect(prompt).toContain('Today is 2026-12-07.');
     expect(prompt).toContain('id: kb-024');
     expect(prompt).toContain('Starting December 1, 2026, the Pro plan includes 50,000');
   });

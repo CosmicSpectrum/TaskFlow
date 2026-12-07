@@ -160,7 +160,13 @@ describe('processChange', () => {
       ]),
     );
     // Drafting is date-aware (D9).
-    expect(promptText(models.model('draft').calls[0] ?? [])).toContain('Today is 2026-12-07');
+    const draftPrompt = promptText(models.model('draft').calls[0] ?? []);
+    expect(draftPrompt).toContain('Today is 2026-12-07');
+    // Drafting sees the release note itself, as data, not only the normalized facts.
+    expect(draftPrompt).toContain(
+      `<release_note>\n${FEED_CHANGES['CHG-001'].description}\n</release_note>`,
+    );
+    expect(promptText(models.model('screen').calls[0] ?? [])).toContain('Today is 2026-12-07');
     expect((await changeRow(changeId)).status).toBe('proposed');
   });
 
@@ -302,10 +308,10 @@ describe('processChange', () => {
   });
 
   it('drops a new article that breaks the content limits twice and records why', async () => {
-    const tooLong = {
-      title: 'x'.repeat(201),
+    const tooManyTags = {
+      title: 'Automation Run History',
       category: 'Automations',
-      tags: ['automations'],
+      tags: Array.from({ length: 21 }, (_, i) => `tag-${i}`),
       bodyMd: 'Body.',
     };
     const models = scriptChangeModels({
@@ -322,7 +328,7 @@ describe('processChange', () => {
           rationale: 'No article covers run history.',
         },
       ],
-      drafts: { new: [tooLong] },
+      drafts: { new: [tooManyTags] },
     });
     const changeId = await insertFeedChange(testDb.db, 'CHG-002');
 
@@ -333,8 +339,104 @@ describe('processChange', () => {
     expect(models.model('draft').calls).toHaveLength(2);
     expect(await proposalsOf(testDb.db, changeId)).toHaveLength(0);
     expect((await changeRow(changeId)).error).toMatch(
-      /Draft for a new article dropped: The resulting article is invalid:[\s\S]*title/,
+      /Draft for a new article dropped: The resulting article is invalid:[\s\S]*tags/,
     );
+  });
+
+  it('never archives for a change that takes effect after today: updates with a notice instead', async () => {
+    const notice =
+      '**Classic Gantt will be retired on January 15, 2027.**\n\nClassic Gantt view shows';
+    const models = scriptChangeModels({
+      normalized: {
+        ...normalizedFor('CHG-001'),
+        title: 'Classic Gantt view retired',
+        changeType: 'deprecation',
+        effectiveDates: [{ date: '2027-01-15', what: 'Classic Gantt retired' }],
+        searchQueries: ['Classic Gantt view', 'Gantt chart dependencies critical path'],
+      },
+      affected: { 'kb-019': { how: 'obsolete', quote: 'Classic Gantt view shows your items' } },
+      plan: [
+        {
+          type: 'archive',
+          articleId: 'kb-019',
+          title: null,
+          category: null,
+          replacementArticleId: null,
+          changeQuote: 'The Classic Gantt view will be retired on January 15, 2027.',
+          rationale: 'Classic Gantt is being retired.',
+        },
+      ],
+      drafts: {
+        'kb-019': [
+          editsReply({ find: 'Classic Gantt view shows', replace: notice, reason: 'notice' }),
+        ],
+      },
+    });
+    const changeId = await insertFeedChange(testDb.db, 'CHG-003');
+
+    await processChange(createTestDeps({ db: testDb.db, models }), changeId);
+
+    const [proposal] = await proposalsOf(testDb.db, changeId);
+    expect(proposal?.type).toBe('update');
+    expect(proposal?.rationale).toContain('Not archived: the change takes effect on 2027-01-15');
+    expect(proposal?.proposed?.bodyMd).toContain('will be retired on January 15, 2027');
+    expect(proposal?.trace?.find((s) => s.name === 'plan:checked')?.output).toEqual({
+      skipped: [],
+      deferred: ['kb-019'],
+    });
+  });
+
+  it('treats an update that changes nothing as a validation error (C3)', async () => {
+    const valid = editsReply({
+      find: KB024_STANDARD,
+      replace: '**Standard:** 1,000 actions per month',
+      reason: 'CHG-001',
+    });
+    const models = scriptChangeModels(
+      chg001Script({ drafts: { 'kb-024': [editsReply(), valid] } }),
+    );
+    const changeId = await insertFeedChange(testDb.db, 'CHG-001');
+
+    await processChange(createTestDeps({ db: testDb.db, models }), changeId);
+
+    const prompts = models.model('draft').calls.map(promptText);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain('The edits change nothing');
+    expect((await proposalsOf(testDb.db, changeId))[0]?.edits).toEqual(valid.edits);
+  });
+
+  it('retries a new article whose title or category is not the planned one', async () => {
+    const planned = {
+      title: 'Automation Run History',
+      category: 'Automations',
+      tags: ['automations'],
+      bodyMd: 'Open it from **Automate** > **Run history**.',
+    };
+    const models = scriptChangeModels({
+      normalized: { ...normalizedFor('CHG-001'), changeType: 'new_feature' },
+      affected: {},
+      plan: [
+        {
+          type: 'create',
+          articleId: null,
+          title: 'Automation Run History',
+          category: 'Automations',
+          replacementArticleId: null,
+          changeQuote: 'Open it from Automate > Run history.',
+          rationale: 'No article covers run history.',
+        },
+      ],
+      drafts: { new: [{ ...planned, title: 'Run logs', category: 'Boards' }, planned] },
+    });
+    const changeId = await insertFeedChange(testDb.db, 'CHG-002');
+
+    await processChange(createTestDeps({ db: testDb.db, models }), changeId);
+
+    const prompts = models.model('draft').calls.map(promptText);
+    expect(prompts[1]).toContain(
+      'not the planned one: use the planned title "Automation Run History"; use the planned category Automations',
+    );
+    expect((await proposalsOf(testDb.db, changeId))[0]?.proposed).toEqual(planned);
   });
 
   it('skips plan actions that name an article outside the candidates', async () => {
@@ -348,7 +450,9 @@ describe('processChange', () => {
 
     const saved = await proposalsOf(testDb.db, changeId);
     expect(saved.map((p) => p.articleId)).toEqual(['kb-024']);
-    expect(saved[0]?.trace?.some((s) => s.name === 'plan:skipped')).toBe(true);
+    expect(saved[0]?.trace?.find((s) => s.name === 'plan:checked')?.output).toMatchObject({
+      skipped: [{ why: 'not one of the candidate articles' }],
+    });
   });
 
   it('correction by id: supersedes the earlier pending proposals and drafts from both notes', async () => {
@@ -466,6 +570,49 @@ describe('regenerateProposal', () => {
     // Only drafting ran again.
     expect(models.model('normalize').calls).toHaveLength(1);
     expect(models.model('plan').calls).toHaveLength(1);
+  });
+
+  it('numbers the applied lessons as the original proposal did', async () => {
+    // The second lesson shares more words with CHG-001's facts, so it ranks #1 although it is newer.
+    await insertLesson(testDb.db, {
+      rule: 'Rule about boards.',
+      scope: ['update'],
+      embedText: 'boards',
+    });
+    await insertLesson(testDb.db, {
+      rule: 'Rule about limits.',
+      scope: ['update'],
+      embedText: normalizedFor('CHG-001').facts.join(' '),
+    });
+    const changeId = await insertFeedChange(testDb.db, 'CHG-001');
+    const models = scriptChangeModels(chg001Script({ compliance: { 'kb-024': [[]] } }));
+    const deps = createTestDeps({ db: testDb.db, models });
+    const {
+      proposalIds: [oldId],
+    } = await processChange(deps, changeId);
+
+    await regenerateProposal(deps, oldId ?? '');
+
+    const [original, regenerated] = models.model('draft').calls.map(promptText);
+    const rules = (prompt = '') =>
+      /<reviewer_rules>\n([\s\S]*?)\n<\/reviewer_rules>/.exec(prompt)?.[1];
+    expect(rules(original)).toBe('#1 Rule about limits.\n#2 Rule about boards.');
+    expect(rules(regenerated)).toBe(rules(original));
+  });
+
+  it('saves the regenerated proposal as superseded when a correction has arrived meanwhile', async () => {
+    const changeId = await insertFeedChange(testDb.db, 'CHG-001');
+    const deps = createTestDeps({ db: testDb.db, models: scriptChangeModels(chg001Script()) });
+    const {
+      proposalIds: [oldId],
+    } = await processChange(deps, changeId);
+    await insertFeedChange(testDb.db, 'CHG-004', { supersedesChangeId: changeId });
+
+    const { proposalId } = await regenerateProposal(deps, oldId ?? '');
+
+    const saved = await proposalsOf(testDb.db, changeId);
+    expect(saved.map((p) => p.status).sort()).toEqual(['superseded', 'superseded']);
+    expect(saved.some((p) => p.id === proposalId)).toBe(true);
   });
 
   it('is a no-op for a proposal that is no longer pending', async () => {

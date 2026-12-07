@@ -108,6 +108,7 @@ export async function draftAction(
     const draft: DraftForCompliance = {
       type: 'archive',
       articleId,
+      article: { title: action.article.title, category: action.article.category },
       edits: [],
       proposed: null,
       rationale,
@@ -209,6 +210,7 @@ async function draftOnce(
         .invoke(
           draftUpdatePrompt({
             change: ctx.change,
+            changeText: ctx.changeText,
             today: ctx.today,
             lessons: ctx.lessons,
             rationale: action.rationale,
@@ -219,14 +221,19 @@ async function draftOnce(
         ),
     );
     const applied = applyEdits(action.article.bodyMd, output.edits);
-    attempt = applied.ok
-      ? checkContent(output.edits, {
-          title: action.article.title,
-          category: action.article.category,
-          tags: action.article.tags,
-          bodyMd: applied.body,
-        })
-      : { ok: false, error: applied.message };
+    if (!applied.ok) {
+      attempt = { ok: false, error: applied.message };
+    } else if (applied.body === action.article.bodyMd) {
+      // The plan said this article must change; an empty or no-op draft is not an update.
+      attempt = { ok: false, error: 'The edits change nothing; write the edits the update needs' };
+    } else {
+      attempt = checkContent(output.edits, {
+        title: action.article.title,
+        category: action.article.category,
+        tags: action.article.tags,
+        bodyMd: applied.body,
+      });
+    }
   } else {
     const output = await trace.step(stepName, (s) =>
       deps.models
@@ -235,6 +242,7 @@ async function draftOnce(
         .invoke(
           draftCreatePrompt({
             change: ctx.change,
+            changeText: ctx.changeText,
             today: ctx.today,
             lessons: ctx.lessons,
             action,
@@ -244,7 +252,8 @@ async function draftOnce(
           s.config,
         ),
     );
-    attempt = checkContent([], output);
+    const mismatch = planMismatch(action, output);
+    attempt = mismatch ? { ok: false, error: mismatch } : checkContent([], output);
   }
 
   await trace.step(stepName.replace(/^draft/, 'validate'), () =>
@@ -263,6 +272,23 @@ function checkContent(edits: ProposalEdit[], content: ProposedContent): DraftAtt
   return parsed.success
     ? { ok: true, draft: { edits, proposed: parsed.data } }
     : { ok: false, error: `The resulting article is invalid:\n${z.prettifyError(parsed.error)}` };
+}
+
+/** The new article must be the one the plan asked for: same title (ignoring case) and category. */
+function planMismatch(
+  action: Extract<ResolvedAction, { type: 'create' }>,
+  draft: { title: string; category: string },
+): string | null {
+  const problems: string[] = [];
+  if (draft.title.trim().toLowerCase() !== action.title.trim().toLowerCase()) {
+    problems.push(`use the planned title "${action.title}"`);
+  }
+  if (draft.category !== action.category) {
+    problems.push(`use the planned category ${action.category}`);
+  }
+  return problems.length === 0
+    ? null
+    : `The article is not the planned one: ${problems.join('; ')}`;
 }
 
 async function complianceStep(
@@ -285,6 +311,10 @@ function forCompliance(
   return {
     type: action.type,
     articleId: action.type === 'update' ? action.article.articleId : null,
+    article:
+      action.type === 'update'
+        ? { title: action.article.title, category: action.article.category }
+        : null,
     edits: draft.edits,
     proposed: draft.proposed,
     rationale: action.rationale,

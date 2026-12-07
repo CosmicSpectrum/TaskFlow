@@ -11,9 +11,16 @@ export function delimit(tag: string, text: string): string {
   return `<${tag}>\n${text.replaceAll(`</${tag}>`, '')}\n</${tag}>`;
 }
 
-/** Reviewer lessons as a numbered list: `#1 …`. The number is how models refer to a lesson. */
-export function formatLessons(lessons: readonly { rule: string }[]): string {
-  return lessons.map((lesson, i) => `#${i + 1} ${lesson.rule}`).join('\n');
+/**
+ * Reviewer lessons as a numbered list (`#1 …`) in a `<reviewer_rules>` block, or `(none)`. The number
+ * is how models refer to a lesson. The rules come from reviewer feedback, so they are delimited too.
+ */
+export function reviewerRules(lessons: readonly { rule: string }[]): string {
+  if (lessons.length === 0) return '(none)';
+  return delimit(
+    'reviewer_rules',
+    lessons.map((lesson, i) => `#${i + 1} ${lesson.rule}`).join('\n'),
+  );
 }
 
 /** A bullet list, or `(none)`. */

@@ -54,7 +54,11 @@ function chg004Script(drafts: ReturnType<typeof editsReply>[]): ChangeScript {
   };
 }
 
-const edit250: ProposalEdit = { find: '250', replace: '1,500', reason: 'CHG-004 sets Standard to 1,500' };
+const edit250: ProposalEdit = {
+  find: '250',
+  replace: '1,500',
+  reason: 'CHG-004 sets Standard to 1,500',
+};
 const editStandard: ProposalEdit = {
   find: KB024_STANDARD,
   replace: '**Standard:** 1,500 actions per month',
@@ -89,129 +93,160 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline, BeforeEachScenar
     });
   });
 
-  Scenario('Proposals saved after their correction arrived are superseded on save', ({ Given, When, Then }) => {
-    let original = '';
+  Scenario(
+    'Proposals saved after their correction arrived are superseded on save',
+    ({ Given, When, Then }) => {
+      let original = '';
 
-    Given('CHG-004 is already recorded as superseding CHG-001', async () => {
-      original = await insertFeedChange(testDb.db, 'CHG-001');
-      await insertFeedChange(testDb.db, 'CHG-004', { supersedesChangeId: original });
-    });
-
-    When('proposals for CHG-001 are saved afterwards', async () => {
-      const models = scriptChangeModels({
-        normalized: normalizedFor('CHG-001'),
-        affected: { 'kb-024': { quote: KB024_STANDARD } },
-        plan: [updateAction('kb-024', 'Standard plan: from 250 to 1,000 actions per month.')],
-        drafts: {
-          'kb-024': [editsReply({ ...editStandard, replace: '**Standard:** 1,000 actions per month' })],
-        },
+      Given('CHG-004 is already recorded as superseding CHG-001', async () => {
+        original = await insertFeedChange(testDb.db, 'CHG-001');
+        await insertFeedChange(testDb.db, 'CHG-004', { supersedesChangeId: original });
       });
-      await processChange(createTestDeps({ db: testDb.db, models }), original);
-    });
 
-    Then('they are saved as "superseded", not "pending"', async () => {
-      const saved = await proposalsOf(testDb.db, original);
-      expect(saved).toHaveLength(1);
-      expect(saved.map((p) => p.status)).toEqual(['superseded']);
-    });
-  });
+      When('proposals for CHG-001 are saved afterwards', async () => {
+        const models = scriptChangeModels({
+          normalized: normalizedFor('CHG-001'),
+          affected: { 'kb-024': { quote: KB024_STANDARD } },
+          plan: [updateAction('kb-024', 'Standard plan: from 250 to 1,000 actions per month.')],
+          drafts: {
+            'kb-024': [
+              editsReply({ ...editStandard, replace: '**Standard:** 1,000 actions per month' }),
+            ],
+          },
+        });
+        await processChange(createTestDeps({ db: testDb.db, models }), original);
+      });
 
-  Scenario('Edits are applied by code and leave the rest of the article untouched', ({ Given, When, Then, And }) => {
-    let base = '';
-    let result: ApplyEditsResult;
-    const body = () => (result.ok ? result.body : '');
+      Then('they are saved as "superseded", not "pending"', async () => {
+        const saved = await proposalsOf(testDb.db, original);
+        expect(saved).toHaveLength(1);
+        expect(saved.map((p) => p.status)).toEqual(['superseded']);
+      });
+    },
+  );
 
-    Given('kb-024 version 1', async () => {
-      base = (await currentVersion(testDb.db, 'kb-024')).bodyMd;
-    });
+  Scenario(
+    'Edits are applied by code and leave the rest of the article untouched',
+    ({ Given, When, Then, And }) => {
+      let base = '';
+      let result: ApplyEditsResult;
+      const body = () => (result.ok ? result.body : '');
 
-    When('these edits are applied:', (_ctx, rows: ProposalEdit[]) => {
-      result = applyEdits(base, rows);
-      expect(result.ok).toBe(true);
-    });
+      Given('kb-024 version 1', async () => {
+        base = (await currentVersion(testDb.db, 'kb-024')).bodyMd;
+      });
 
-    Then('the resulting text contains "**Standard:** 1,500 actions per month"', () => {
-      expect(body()).toContain('**Standard:** 1,500 actions per month');
-    });
+      When('these edits are applied:', (_ctx, rows: ProposalEdit[]) => {
+        result = applyEdits(base, rows);
+        expect(result.ok).toBe(true);
+      });
 
-    And('the resulting text contains "**Pro:** 50,000 actions per month"', () => {
-      expect(body()).toContain('**Pro:** 50,000 actions per month');
-    });
+      Then('the resulting text contains "**Standard:** 1,500 actions per month"', () => {
+        expect(body()).toContain('**Standard:** 1,500 actions per month');
+      });
 
-    And('the resulting text still contains "**Enterprise:** 250,000 actions per month"', () => {
-      expect(body()).toContain('**Enterprise:** 250,000 actions per month');
-    });
+      And('the resulting text contains "**Pro:** 50,000 actions per month"', () => {
+        expect(body()).toContain('**Pro:** 50,000 actions per month');
+      });
 
-    And('every other line of kb-024 version 1 is unchanged', () => {
-      const before = base.split('\n');
-      const after = body().split('\n');
-      expect(after).toHaveLength(before.length);
-      const changed = before.flatMap((line, i) => (line === after[i] ? [] : [line]));
-      expect(changed).toEqual(['- **Standard:** 250 actions per month', '- **Pro:** 25,000 actions per month']);
-    });
-  });
+      And('the resulting text still contains "**Enterprise:** 250,000 actions per month"', () => {
+        expect(body()).toContain('**Enterprise:** 250,000 actions per month');
+      });
 
-  ScenarioOutline("An edit's find text must match the base version exactly once", ({ Given, When, Then }, examples) => {
-    let base = '';
-    let result: ApplyEditsResult;
+      And('every other line of kb-024 version 1 is unchanged', () => {
+        const before = base.split('\n');
+        const after = body().split('\n');
+        expect(after).toHaveLength(before.length);
+        const changed = before.flatMap((line, i) => (line === after[i] ? [] : [line]));
+        expect(changed).toEqual([
+          '- **Standard:** 250 actions per month',
+          '- **Pro:** 25,000 actions per month',
+        ]);
+      });
+    },
+  );
 
-    Given('a draft for kb-024 version 1 with an edit that finds "<find>"', async () => {
-      base = (await currentVersion(testDb.db, 'kb-024')).bodyMd;
-    });
+  ScenarioOutline(
+    "An edit's find text must match the base version exactly once",
+    ({ Given, When, Then }, examples) => {
+      let base = '';
+      let result: ApplyEditsResult;
 
-    When('the draft is validated', () => {
-      result = applyEdits(base, [{ find: examples.find as string, replace: 'x', reason: 'test' }]);
-    });
+      Given('a draft for kb-024 version 1 with an edit that finds "<find>"', async () => {
+        base = (await currentVersion(testDb.db, 'kb-024')).bodyMd;
+      });
 
-    Then('validation fails with "<error>"', () => {
-      expect(result.ok).toBe(false);
-      expect(result.ok ? '' : result.message).toContain(examples.error as string);
-    });
-  });
+      When('the draft is validated', () => {
+        result = applyEdits(base, [
+          { find: examples.find as string, replace: 'x', reason: 'test' },
+        ]);
+      });
 
-  Scenario('A draft that fails validation is retried once with the error', ({ Given, And, When, Then }) => {
-    const drafts: ReturnType<typeof editsReply>[] = [];
-    let changeId = '';
-    let models: ReturnType<typeof scriptChangeModels>;
+      Then('validation fails with "<error>"', () => {
+        expect(result.ok).toBe(false);
+        expect(result.ok ? '' : result.message).toContain(examples.error as string);
+      });
+    },
+  );
 
-    Given('the first CHG-004 draft for kb-024 has an edit that finds "250", which matches 2 times', () => {
-      drafts.push(editsReply(edit250));
-    });
+  Scenario(
+    'A draft that fails validation is retried once with the error',
+    ({ Given, And, When, Then }) => {
+      const drafts: ReturnType<typeof editsReply>[] = [];
+      let changeId = '';
+      let models: ReturnType<typeof scriptChangeModels>;
 
-    And('the second draft finds "**Standard:** 250 actions per month", which matches once', () => {
-      drafts.push(editsReply(editStandard));
-    });
+      Given(
+        'the first CHG-004 draft for kb-024 has an edit that finds "250", which matches 2 times',
+        () => {
+          drafts.push(editsReply(edit250));
+        },
+      );
 
-    When('CHG-004 is processed', async () => {
-      models = scriptChangeModels(chg004Script(drafts));
-      changeId = await insertFeedChange(testDb.db, 'CHG-004');
-      await processChange(createTestDeps({ db: testDb.db, models }), changeId);
-    });
+      And(
+        'the second draft finds "**Standard:** 250 actions per month", which matches once',
+        () => {
+          drafts.push(editsReply(editStandard));
+        },
+      );
 
-    Then('the kb-024 draft is retried once, given the "2 matches" error', () => {
-      const prompts = models.model('draft').calls.map(promptText).filter((p) => articleIdIn(p) === 'kb-024');
-      expect(prompts).toHaveLength(2);
-      expect(prompts[0]).not.toContain('2 matches');
-      expect(prompts[1]).toContain('has 2 matches');
-    });
+      When('CHG-004 is processed', async () => {
+        models = scriptChangeModels(chg004Script(drafts));
+        changeId = await insertFeedChange(testDb.db, 'CHG-004');
+        await processChange(createTestDeps({ db: testDb.db, models }), changeId);
+      });
 
-    And("the kb-024 proposal is saved with the second draft's edits", async () => {
-      const [proposal] = await proposalsOf(testDb.db, changeId, 'kb-024');
-      expect(proposal?.status).toBe('pending');
-      expect(proposal?.edits).toEqual([editStandard]);
-    });
-  });
+      Then('the kb-024 draft is retried once, given the "2 matches" error', () => {
+        const prompts = models
+          .model('draft')
+          .calls.map(promptText)
+          .filter((p) => articleIdIn(p) === 'kb-024');
+        expect(prompts).toHaveLength(2);
+        expect(prompts[0]).not.toContain('2 matches');
+        expect(prompts[1]).toContain('has 2 matches');
+      });
+
+      And("the kb-024 proposal is saved with the second draft's edits", async () => {
+        const [proposal] = await proposalsOf(testDb.db, changeId, 'kb-024');
+        expect(proposal?.status).toBe('pending');
+        expect(proposal?.edits).toEqual([editStandard]);
+      });
+    },
+  );
 
   Scenario('A draft that fails validation twice is not saved', ({ Given, When, Then, And }) => {
     let changeId = '';
     let script: ChangeScript;
 
-    Given("both CHG-004 drafts for kb-024 have an edit whose find text doesn't match exactly once", () => {
-      script = chg004Script([
-        editsReply(edit250),
-        editsReply({ ...editStandard, find: 'Standard: 300 actions per month' }),
-      ]);
-    });
+    Given(
+      "both CHG-004 drafts for kb-024 have an edit whose find text doesn't match exactly once",
+      () => {
+        script = chg004Script([
+          editsReply(edit250),
+          editsReply({ ...editStandard, find: 'Standard: 300 actions per month' }),
+        ]);
+      },
+    );
 
     When('CHG-004 is processed', async () => {
       changeId = await insertFeedChange(testDb.db, 'CHG-004');

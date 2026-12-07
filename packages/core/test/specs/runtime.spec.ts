@@ -65,7 +65,10 @@ describeSpec(feature, ({ Background, Scenario, BeforeEachScenario }) => {
       Then('a keyword search for "up to 50 labels" finds kb-006 version 2', async () => {
         const { mode, hits } = await searchChunks(deps, 'up to 50 labels');
         expect(mode).toBe('keyword');
-        expect(hits.find((h) => h.articleId === 'kb-006')).toMatchObject({ versionId, versionNo: 2 });
+        expect(hits.find((h) => h.articleId === 'kb-006')).toMatchObject({
+          versionId,
+          versionNo: 2,
+        });
       });
       And('kb-006 version 2 is waiting for its embedding', async () => {
         const chunks = await testDb.db

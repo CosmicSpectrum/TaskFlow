@@ -215,12 +215,11 @@ export function scriptChangeModels(script: ChangeScript): FakeModelProvider {
         const hit = script.affected[articleId];
         return hit
           ? {
-              affected: true,
               how: hit.how ?? 'contradicts',
               evidenceQuote: hit.quote,
               reason: 'scripted',
             }
-          : { affected: false, how: 'unrelated', evidenceQuote: '', reason: 'scripted' };
+          : { how: 'unrelated', evidenceQuote: '', reason: 'scripted' };
       }),
       plan: routedModel('plan', () => ({ actions: script.plan })),
       draft: routedModel('draft', (prompt) => {
@@ -232,7 +231,7 @@ export function scriptChangeModels(script: ChangeScript): FakeModelProvider {
         return reply;
       }),
       compliance: routedModel('compliance', (prompt) => {
-        const key = /^Update of (kb-\d+)\./m.exec(prompt)?.[1] ?? 'new';
+        const key = /^Update of (kb-\d+) /m.exec(prompt)?.[1] ?? 'new';
         const numbers = next(script.compliance?.[key], complianceCalls, key) ?? [];
         return {
           violations: numbers.map((lesson) => ({ lesson, explanation: `breaks rule #${lesson}` })),

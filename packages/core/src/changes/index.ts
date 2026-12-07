@@ -7,15 +7,16 @@
  * Persisting replaces the change's pending proposals in one transaction; proposals of a change that is
  * already superseded are saved as `superseded`.
  */
-import { productChanges, proposalLessons, proposals, reviewLessons } from '@kb/db';
-import { asc, eq } from '@kb/db/orm';
+import { productChanges, proposalLessons, proposals } from '@kb/db';
+import { eq } from '@kb/db/orm';
 import type { AppliedLesson } from '@kb/shared';
 
 import type { CoreDeps } from '../deps.ts';
 import { LlmNotConfiguredError, NotFoundError } from '../errors.ts';
+import { rankLessons } from '../lessons/index.ts';
 import { TraceRecorder } from '../trace/recorder.ts';
 import { type ResolvedAction, draftAction } from './draft.ts';
-import { type ProcessChangeResult, runChangeGraph } from './graph.ts';
+import { type ProcessChangeResult, lessonQueryText, runChangeGraph } from './graph.ts';
 import { firstActiveArticleInCategory, loadChange, loadCurrentVersions } from './load.ts';
 import { recordChangeError, saveRegeneratedProposal } from './persist.ts';
 import { isoDate } from './prompts/format.ts';
@@ -62,7 +63,7 @@ export async function processChange(
  * the old one `superseded` and saves the new pending proposal (in that order: at most one pending
  * proposal per change + article). No other article is re-drafted. A no-op if
  * the old proposal is no longer pending. Returns the new proposal id (null when nothing was saved).
- * The new draft applies the same lessons as the old proposal. If it fails validation twice, the old
+ * The new draft applies the same lessons as the old proposal, in the same order. If it fails validation twice, the old
  * proposal stays pending and the error is recorded on the change.
  * Specs: review-and-versioning.feature "Regenerating replaces an outdated proposal with a new one".
  */
@@ -84,7 +85,7 @@ export async function regenerateProposal(
     ? await loadChange(deps.db, change.supersedesChangeId)
     : null;
   const action = await regenerationAction(deps, old);
-  const lessons = await appliedLessons(deps, old.id);
+  const lessons = await appliedLessons(deps, old.id, lessonQueryText(normalized.data));
 
   const trace = new TraceRecorder({ clock: deps.clock });
   await trace.step('regenerate', () => ({
@@ -158,11 +159,15 @@ async function regenerationAction(deps: CoreDeps, old: ProposalRow): Promise<Res
     : { type: 'archive', ...common, replacementArticleId: null };
 }
 
-async function appliedLessons(deps: CoreDeps, proposalId: string): Promise<AppliedLesson[]> {
-  return deps.db
-    .select({ id: reviewLessons.id, rule: reviewLessons.rule })
+/** The old proposal's lessons, ranked as when the change was processed, so "#N" stays the same. */
+async function appliedLessons(
+  deps: CoreDeps,
+  proposalId: string,
+  text: string,
+): Promise<AppliedLesson[]> {
+  const rows = await deps.db
+    .select({ lessonId: proposalLessons.lessonId })
     .from(proposalLessons)
-    .innerJoin(reviewLessons, eq(reviewLessons.id, proposalLessons.lessonId))
-    .where(eq(proposalLessons.proposalId, proposalId))
-    .orderBy(asc(reviewLessons.createdAt), asc(reviewLessons.id));
+    .where(eq(proposalLessons.proposalId, proposalId));
+  return rankLessons(deps, { lessonIds: rows.map((r) => r.lessonId), text });
 }

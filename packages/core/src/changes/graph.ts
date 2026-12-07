@@ -147,7 +147,7 @@ export async function runChangeGraph(
     const found = await trace.step('lessons', () =>
       retrieveLessons(deps, {
         changeType: normalized.changeType,
-        text: `${normalized.title}\n${normalized.facts.join('\n')}`,
+        text: lessonQueryText(normalized),
       }),
     );
     return { lessons: found };
@@ -187,7 +187,10 @@ export async function runChangeGraph(
           deps.models
             .chat('screen')
             .withStructuredOutput(ScreenSchema, { name: 'screen' })
-            .invoke(screenPrompt({ change: normalized, article: candidate.article }), s.config),
+            .invoke(
+              screenPrompt({ change: normalized, today, article: candidate.article }),
+              s.config,
+            ),
         ),
       })),
     );
@@ -213,10 +216,14 @@ export async function runChangeGraph(
           s.config,
         ),
     );
-    const { actions, skipped } = await resolveActions(deps, planned.actions, state.candidates);
-    if (skipped.length > 0) {
-      log.warn({ skipped }, 'plan named actions that cannot be drafted; skipped');
-      await trace.step('plan:skipped', () => skipped);
+    const { actions, skipped, deferred } = await resolveActions(deps, planned.actions, {
+      candidates: state.candidates,
+      futureDate: firstFutureDate(normalized, today),
+    });
+    if (skipped.length > 0 || deferred.length > 0) {
+      log.warn({ skipped, deferred }, 'plan corrected by code');
+      // `deferred`: archives turned into updates with a notice, because the change is in the future.
+      await trace.step('plan:checked', () => ({ skipped, deferred }));
     }
     return { actions };
   }
@@ -290,11 +297,17 @@ export async function runChangeGraph(
 async function resolveActions(
   deps: CoreDeps,
   planned: readonly PlannedAction[],
-  candidates: readonly Candidate[],
-): Promise<{ actions: ResolvedAction[]; skipped: { action: PlannedAction; why: string }[] }> {
+  context: { candidates: readonly Candidate[]; futureDate: string | null },
+): Promise<{
+  actions: ResolvedAction[];
+  skipped: { action: PlannedAction; why: string }[];
+  deferred: string[];
+}> {
+  const { candidates, futureDate } = context;
   const byId = new Map(candidates.map((c) => [c.article.articleId, c]));
   const actions: ResolvedAction[] = [];
   const skipped: { action: PlannedAction; why: string }[] = [];
+  const deferred: string[] = [];
   let created = 0;
 
   for (const action of planned) {
@@ -337,6 +350,14 @@ async function resolveActions(
     };
     if (action.type === 'update') {
       actions.push({ type: 'update', ...common });
+    } else if (futureDate) {
+      // Never archive what still exists today (D9): the article gets a notice instead.
+      deferred.push(articleId);
+      actions.push({
+        type: 'update',
+        ...common,
+        rationale: `${action.rationale} Not archived: the change takes effect on ${futureDate}, so add a notice of what is coming instead.`,
+      });
     } else {
       const replacement = action.replacementArticleId;
       actions.push({
@@ -348,7 +369,21 @@ async function resolveActions(
       });
     }
   }
-  return { actions, skipped };
+  return { actions, skipped, deferred };
+}
+
+/** The earliest effective date after today (`YYYY-MM-DD`), or null when every date has passed. */
+function firstFutureDate(normalized: NormalizedChange, today: string): string | null {
+  const future = normalized.effectiveDates
+    .map((d) => d.date)
+    .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date > today)
+    .sort();
+  return future[0] ?? null;
+}
+
+/** What lessons are ranked against: the normalized change's title and facts. */
+export function lessonQueryText(normalized: NormalizedChange): string {
+  return `${normalized.title}\n${normalized.facts.join('\n')}`;
 }
 
 /** Title, type and plans of a manual change come from the normalize step; a feed change has its own. */

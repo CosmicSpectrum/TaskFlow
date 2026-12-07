@@ -219,50 +219,61 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline, BeforeEachScenar
     });
   });
 
-  Scenario('Relevant lessons are given to drafting and recorded on the proposals', ({ Given, When, Then, And }) => {
-    const rule = 'When a plan limit changes, point readers to the limits article in tips.';
-    let lessonId = '';
-    let run: Awaited<ReturnType<typeof processChg004>>;
+  Scenario(
+    'Relevant lessons are given to drafting and recorded on the proposals',
+    ({ Given, When, Then, And }) => {
+      const rule = 'When a plan limit changes, point readers to the limits article in tips.';
+      let lessonId = '';
+      let run: Awaited<ReturnType<typeof processChg004>>;
 
-    Given('an active lesson scoped to change type "update"', async () => {
-      lessonId = await insertLesson(testDb.db, { rule, scope: ['update'] });
-    });
+      Given('an active lesson scoped to change type "update"', async () => {
+        lessonId = await insertLesson(testDb.db, { rule, scope: ['update'] });
+      });
 
-    When('CHG-004 is processed', async () => {
-      run = await processChg004(chg004Script({ compliance: { 'kb-023': [[]], 'kb-024': [[]] } }));
-    });
+      When('CHG-004 is processed', async () => {
+        run = await processChg004(chg004Script({ compliance: { 'kb-023': [[]], 'kb-024': [[]] } }));
+      });
 
-    Then('the plan and draft steps receive the lesson as a reviewer rule that must be followed', () => {
-      const prompts = [
-        ...run.models.model('plan').calls.map(promptText),
-        ...run.models.model('draft').calls.map(promptText),
-      ];
-      expect(prompts).toHaveLength(3);
-      for (const prompt of prompts) {
-        expect(prompt).toContain(`Reviewer rules (must follow):\n#1 ${rule}`);
-      }
-    });
+      Then(
+        'the plan and draft steps receive the lesson as a reviewer rule that must be followed',
+        () => {
+          const prompts = [
+            ...run.models.model('plan').calls.map(promptText),
+            ...run.models.model('draft').calls.map(promptText),
+          ];
+          expect(prompts).toHaveLength(3);
+          for (const prompt of prompts) {
+            expect(prompt).toContain(
+              `Reviewer rules (must follow):\n<reviewer_rules>\n#1 ${rule}\n</reviewer_rules>`,
+            );
+          }
+        },
+      );
 
-    And('each CHG-004 proposal records the lesson as applied', async () => {
-      expect(run.proposalIds).toHaveLength(2);
-      for (const proposalId of run.proposalIds) {
-        expect(await appliedLessonIds([proposalId])).toEqual([lessonId]);
-      }
-    });
-  });
+      And('each CHG-004 proposal records the lesson as applied', async () => {
+        expect(run.proposalIds).toHaveLength(2);
+        for (const proposalId of run.proposalIds) {
+          expect(await appliedLessonIds([proposalId])).toEqual([lessonId]);
+        }
+      });
+    },
+  );
 
   ScenarioOutline('Lessons are filtered by change type only', ({ Given, When, Then }, examples) => {
     let lessonId = '';
     let run: Awaited<ReturnType<typeof processChg004>>;
 
-    Given('an active lesson scoped to change type "<scope>", about the Plans & Billing category', async () => {
-      lessonId = await insertLesson(testDb.db, {
-        rule: 'When a Plans & Billing article lists plan limits, keep them in one table.',
-        scope: [examples.scope as ChangeType],
-        // As similar to CHG-004 as a lesson can be: only the scope can keep it out.
-        embedText: chg004LessonQuery(),
-      });
-    });
+    Given(
+      'an active lesson scoped to change type "<scope>", about the Plans & Billing category',
+      async () => {
+        lessonId = await insertLesson(testDb.db, {
+          rule: 'When a Plans & Billing article lists plan limits, keep them in one table.',
+          scope: [examples.scope as ChangeType],
+          // As similar to CHG-004 as a lesson can be: only the scope can keep it out.
+          embedText: chg004LessonQuery(),
+        });
+      },
+    );
 
     When('CHG-004, a change of type "update", is processed', async () => {
       run = await processChg004(chg004Script({ compliance: { 'kb-023': [[]], 'kb-024': [[]] } }));
@@ -317,84 +328,99 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline, BeforeEachScenar
     });
   });
 
-  Scenario('A draft that breaks an applied lesson is regenerated once', ({ Given, And, When, Then }) => {
-    let script: ChangeScript;
-    let run: Awaited<ReturnType<typeof processChg004>>;
-    const second = kb023Edit('your plan includes a monthly number of automation actions');
+  Scenario(
+    'A draft that breaks an applied lesson is regenerated once',
+    ({ Given, And, When, Then }) => {
+      let script: ChangeScript;
+      let run: Awaited<ReturnType<typeof processChg004>>;
+      const second = kb023Edit('your plan includes a monthly number of automation actions');
 
-    Given('lesson #3 is applied to CHG-004', async () => {
-      for (const n of [1, 2, 3]) {
-        await insertLesson(testDb.db, { rule: `When a limit changes, follow reviewer rule ${n}.`, scope: ['update'] });
-      }
-    });
-
-    And("the compliance check finds that the first draft for kb-023 breaks lesson #3 and the second doesn't", () => {
-      script = chg004Script({
-        drafts: {
-          ...chg004Script().drafts,
-          'kb-023': [
-            editsReply(kb023Edit('your plan includes 1,500 automation actions per month')),
-            editsReply(second),
-          ],
-        },
-        compliance: { 'kb-023': [[3], []], 'kb-024': [[]] },
+      Given('lesson #3 is applied to CHG-004', async () => {
+        for (const n of [1, 2, 3]) {
+          await insertLesson(testDb.db, {
+            rule: `When a limit changes, follow reviewer rule ${n}.`,
+            scope: ['update'],
+          });
+        }
       });
-    });
 
-    When('CHG-004 is processed', async () => {
-      run = await processChg004(script);
-    });
-
-    Then('the kb-023 draft is regenerated once, naming lesson #3', () => {
-      const prompts = run.models
-        .model('draft')
-        .calls.map(promptText)
-        .filter((p) => articleIdIn(p) === 'kb-023');
-      expect(prompts).toHaveLength(2);
-      expect(prompts[1]).toContain('It breaks reviewer rule #3: breaks rule #3');
-    });
-
-    And('the kb-023 proposal is saved without a warning', async () => {
-      const [proposal] = await proposalsOf(testDb.db, run.changeId, 'kb-023');
-      expect(proposal).toMatchObject({ status: 'pending', warnings: [], edits: [second] });
-    });
-  });
-
-  Scenario('A draft that still breaks a lesson is saved with a visible warning', ({ Given, And, When, Then }) => {
-    let script: ChangeScript;
-    let run: Awaited<ReturnType<typeof processChg004>>;
-    const lessonIds = new Map<string, string>();
-
-    Given('lesson #3 is applied to CHG-004', async () => {
-      for (const n of [1, 2, 3]) {
-        const rule = `When a limit changes, follow reviewer rule ${n}.`;
-        lessonIds.set(rule, await insertLesson(testDb.db, { rule, scope: ['update'] }));
-      }
-    });
-
-    And('the compliance check finds that both drafts for kb-023 break lesson #3', () => {
-      script = chg004Script({ compliance: { 'kb-023': [[3], [3]], 'kb-024': [[]] } });
-    });
-
-    When('CHG-004 is processed', async () => {
-      run = await processChg004(script);
-    });
-
-    Then('the kb-023 proposal is saved as "pending"', async () => {
-      const [proposal] = await proposalsOf(testDb.db, run.changeId, 'kb-023');
-      expect(proposal?.status).toBe('pending');
-    });
-
-    And('it shows the warning "may conflict with lesson #3" for the reviewer to decide', async () => {
-      const [proposal] = await proposalsOf(testDb.db, run.changeId, 'kb-023');
-      const third = ruleNumbered(promptText(run.models.model('plan').calls[0] ?? []), 3);
-      expect(proposal?.warnings).toEqual([
-        {
-          kind: 'lesson_conflict',
-          lessonId: lessonIds.get(third),
-          message: expect.stringContaining('may conflict with lesson #3') as string,
+      And(
+        "the compliance check finds that the first draft for kb-023 breaks lesson #3 and the second doesn't",
+        () => {
+          script = chg004Script({
+            drafts: {
+              ...chg004Script().drafts,
+              'kb-023': [
+                editsReply(kb023Edit('your plan includes 1,500 automation actions per month')),
+                editsReply(second),
+              ],
+            },
+            compliance: { 'kb-023': [[3], []], 'kb-024': [[]] },
+          });
         },
-      ]);
-    });
-  });
+      );
+
+      When('CHG-004 is processed', async () => {
+        run = await processChg004(script);
+      });
+
+      Then('the kb-023 draft is regenerated once, naming lesson #3', () => {
+        const prompts = run.models
+          .model('draft')
+          .calls.map(promptText)
+          .filter((p) => articleIdIn(p) === 'kb-023');
+        expect(prompts).toHaveLength(2);
+        expect(prompts[1]).toContain('It breaks reviewer rule #3: breaks rule #3');
+      });
+
+      And('the kb-023 proposal is saved without a warning', async () => {
+        const [proposal] = await proposalsOf(testDb.db, run.changeId, 'kb-023');
+        expect(proposal).toMatchObject({ status: 'pending', warnings: [], edits: [second] });
+      });
+    },
+  );
+
+  Scenario(
+    'A draft that still breaks a lesson is saved with a visible warning',
+    ({ Given, And, When, Then }) => {
+      let script: ChangeScript;
+      let run: Awaited<ReturnType<typeof processChg004>>;
+      const lessonIds = new Map<string, string>();
+
+      Given('lesson #3 is applied to CHG-004', async () => {
+        for (const n of [1, 2, 3]) {
+          const rule = `When a limit changes, follow reviewer rule ${n}.`;
+          lessonIds.set(rule, await insertLesson(testDb.db, { rule, scope: ['update'] }));
+        }
+      });
+
+      And('the compliance check finds that both drafts for kb-023 break lesson #3', () => {
+        script = chg004Script({ compliance: { 'kb-023': [[3], [3]], 'kb-024': [[]] } });
+      });
+
+      When('CHG-004 is processed', async () => {
+        run = await processChg004(script);
+      });
+
+      Then('the kb-023 proposal is saved as "pending"', async () => {
+        const [proposal] = await proposalsOf(testDb.db, run.changeId, 'kb-023');
+        expect(proposal?.status).toBe('pending');
+      });
+
+      And(
+        'it shows the warning "may conflict with lesson #3" for the reviewer to decide',
+        async () => {
+          const [proposal] = await proposalsOf(testDb.db, run.changeId, 'kb-023');
+          const third = ruleNumbered(promptText(run.models.model('plan').calls[0] ?? []), 3);
+          expect(proposal?.warnings).toEqual([
+            {
+              kind: 'lesson_conflict',
+              lessonId: lessonIds.get(third),
+              message: expect.stringContaining('may conflict with lesson #3') as string,
+            },
+          ]);
+        },
+      );
+    },
+  );
 });

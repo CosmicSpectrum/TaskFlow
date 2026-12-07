@@ -3,8 +3,10 @@
  */
 import type { RunnableConfig } from '@langchain/core/runnables';
 import { articleVersions, lessonSources, productChanges, proposals, reviewLessons } from '@kb/db';
-import { and, asc, eq, isNotNull, sql } from '@kb/db/orm';
+import { and, asc, eq, inArray, isNotNull, sql } from '@kb/db/orm';
 import {
+  type AppliedLesson,
+  type ArticleCategory,
   CHANGE_TYPES,
   type ChangeType,
   type LessonFeedbackKind,
@@ -83,13 +85,10 @@ export async function extractLesson(
     log.info({ explanation: output.explanation }, 'feedback is case-specific: no lesson');
     return { lessonId: null };
   }
-  // The scope must name at least one change type; fall back to the change's own type.
-  const scope: ChangeType[] =
-    output.scope.length > 0
-      ? [...new Set(output.scope)]
-      : change.changeType
-        ? [change.changeType]
-        : [...CHANGE_TYPES];
+  // The lesson always applies to the type of change it was learned from (plus any the model adds).
+  const ownType = change.changeType ? [change.changeType] : [];
+  const scope: ChangeType[] = [...new Set([...ownType, ...output.scope])];
+  if (scope.length === 0) scope.push(...CHANGE_TYPES);
 
   const [embedding] = await deps.models.embeddings('document').embedDocuments([rule]);
   if (!isValidEmbedding(embedding)) {
@@ -98,6 +97,19 @@ export async function extractLesson(
   }
 
   const lessonId = await deps.db.transaction(async (tx) => {
+    // Two runs for the same feedback (a retried job racing the first) queue on the proposal row and
+    // the second finds the first one's lesson.
+    await tx
+      .select({ id: proposals.id })
+      .from(proposals)
+      .where(eq(proposals.id, proposal.id))
+      .for('update');
+    const [already] = await tx
+      .select({ lessonId: lessonSources.lessonId })
+      .from(lessonSources)
+      .where(and(eq(lessonSources.proposalId, proposal.id), eq(lessonSources.kind, input.kind)));
+    if (already) return already.lessonId;
+
     const [lesson] = await tx
       .insert(reviewLessons)
       .values({ rule, scope, embedding })
@@ -198,10 +210,33 @@ export async function retrieveLessons(
   return rows.map((row) => ({ id: row.id, rule: row.rule, similarity: 1 - Number(row.distance) }));
 }
 
+/**
+ * Lessons applied earlier, in the order `retrieveLessons` ranks them for `text` (most similar first),
+ * so a regenerated proposal numbers them (#1, #2, …) like the original did. Lessons disabled since
+ * then are kept: they were applied. Without a query embedding, oldest first.
+ */
+export async function rankLessons(
+  deps: CoreDeps,
+  input: { lessonIds: readonly string[]; text: string },
+): Promise<AppliedLesson[]> {
+  if (input.lessonIds.length === 0) return [];
+  const [embedding] = await embedQueries(deps, [input.text]);
+  const order = embedding
+    ? [sql`${reviewLessons.embedding} <=> ${JSON.stringify(embedding)}::vector`]
+    : [asc(reviewLessons.createdAt)];
+  return deps.db
+    .select({ id: reviewLessons.id, rule: reviewLessons.rule })
+    .from(reviewLessons)
+    .where(inArray(reviewLessons.id, [...input.lessonIds]))
+    .orderBy(...order, asc(reviewLessons.id));
+}
+
 /** A draft as seen by the compliance check. */
 export interface DraftForCompliance {
   type: 'create' | 'update' | 'archive';
   articleId: string | null;
+  /** Title and category of the target article (update, archive), so the judge knows which it is. */
+  article: { title: string; category: ArticleCategory } | null;
   edits: readonly ProposalEdit[];
   proposed: ProposedContent | null;
   rationale: string;
@@ -247,9 +282,14 @@ export async function checkCompliance(
   return { compliant: violations.length === 0, violations };
 }
 
-/** The draft as text for the judge: the edits of an update, the full text of a new article. */
+/**
+ * The draft as text for the judge: the target article and the edits of an update, the full text of a
+ * new article, the target and rationale of an archive.
+ */
 export function formatDraftForCompliance(draft: DraftForCompliance): string {
-  const target = draft.articleId ?? 'a new article';
+  const target = draft.article
+    ? `${draft.articleId ?? 'article'} "${draft.article.title}" (${draft.article.category})`
+    : (draft.articleId ?? 'a new article');
   if (draft.type === 'update') {
     const edits = draft.edits.map(
       (e, i) => `Edit ${i + 1}: replace "${e.find}" with "${e.replace}" (${e.reason})`,

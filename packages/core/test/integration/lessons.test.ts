@@ -133,6 +133,24 @@ describe('extractLesson', () => {
     expect(source).toMatchObject({ proposalId, kind: 'edited' });
   });
 
+  it('always scopes a lesson to the type of the change it came from', async () => {
+    const models = createFakeModelProvider({
+      chat: { lesson: [{ ...LESSON, scope: ['new_feature'] }] },
+    });
+    const proposalId = await reviewedProposal({ reviewReason: 'Tips go stale.' });
+
+    const { lessonId } = await extractLesson(createTestDeps({ db: testDb.db, models }), {
+      proposalId,
+      kind: 'rejected',
+    });
+
+    const [lesson] = await testDb.db
+      .select()
+      .from(reviewLessons)
+      .where(eq(reviewLessons.id, lessonId ?? ''));
+    expect(lesson?.scope).toEqual(['update', 'new_feature']);
+  });
+
   it('is idempotent: a retried job returns the lesson it already created', async () => {
     const models = createFakeModelProvider({ chat: { lesson: [LESSON] } });
     const deps = createTestDeps({ db: testDb.db, models });
@@ -211,6 +229,7 @@ describe('checkCompliance', () => {
   const draft = {
     type: 'update' as const,
     articleId: 'kb-023',
+    article: { title: 'Automation recipes', category: 'Automations' as const },
     edits: [{ find: '250', replace: '1,500', reason: 'new limit' }],
     proposed: null,
     rationale: 'limits changed',
@@ -244,7 +263,9 @@ describe('checkCompliance', () => {
       violations: [{ lessonId: lessons[1]?.id, explanation: 'repeats a number' }],
     });
     const prompt = promptText(models.model('compliance').calls[0] ?? []);
-    expect(prompt).toContain('#1 Rule one.\n#2 Rule two.');
+    expect(prompt).toContain('<reviewer_rules>\n#1 Rule one.\n#2 Rule two.\n</reviewer_rules>');
+    // The judge knows which article it is (e.g. whether it is the limits article itself).
+    expect(prompt).toContain('Update of kb-023 "Automation recipes" (Automations).');
     expect(prompt).toContain('Edit 1: replace "250" with "1,500" (new limit)');
   });
 
@@ -264,11 +285,12 @@ describe('checkCompliance', () => {
         ...draft,
         type: 'create',
         articleId: null,
+        article: null,
         proposed: { title: 'Run history', category: 'Automations', tags: [], bodyMd: 'Body.' },
       }),
     ).toBe('New article "Run history" (Automations).\n\nBody.');
     expect(formatDraftForCompliance({ ...draft, type: 'archive', edits: [] })).toBe(
-      'Archive kb-023. Rationale: limits changed',
+      'Archive kb-023 "Automation recipes" (Automations). Rationale: limits changed',
     );
   });
 });
