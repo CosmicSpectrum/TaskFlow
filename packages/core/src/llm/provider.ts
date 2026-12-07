@@ -71,6 +71,20 @@ const GEMINI_TASK_TYPE: Record<EmbeddingPurpose, GoogleTaskType> = {
 };
 
 /**
+ * `GoogleGenerativeAIEmbeddings` whose `embedDocuments` throws when the provider fails. The parent
+ * sends its batch requests through `Promise.allSettled` and returns empty vectors for a failed batch,
+ * so the retry classifier never sees the error and callers cannot tell a failure from a result.
+ * Here each text is embedded with the request `embedQuery` uses (same task type and dimensions), and
+ * `Promise.all` rejects with the provider's error: the call-level retry applies and the caller gets
+ * the cause. Trade-off: one request per text instead of one per 100 texts.
+ */
+export class ThrowingGoogleEmbeddings extends GoogleGenerativeAIEmbeddings {
+  protected override _embedDocumentsContent(documents: string[]): Promise<number[][]> {
+    return Promise.all(documents.map((text) => this._embedQueryContent(text)));
+  }
+}
+
+/**
  * Builds the provider from config. Model instances are created lazily and cached per task / purpose.
  * Never throws for a missing key: the returned provider reports `configured: false`.
  */
@@ -105,7 +119,7 @@ export function createModelProvider(config: ModelConfig): ModelProvider {
       if (!configured || apiKey === undefined) throw new LlmNotConfiguredError(`embeddings`);
       let model = embeddings.get(purpose);
       if (!model) {
-        model = new GoogleGenerativeAIEmbeddings({
+        model = new ThrowingGoogleEmbeddings({
           model: config.MODEL_EMBEDDINGS,
           apiKey,
           taskType: GEMINI_TASK_TYPE[purpose],

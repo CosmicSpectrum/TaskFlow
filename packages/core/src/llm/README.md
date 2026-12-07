@@ -38,14 +38,18 @@ Every LLM call belongs to one **task**; the task picks the model and its optiona
     ("Please retry in 23.4s" / `retryDelay`). The longest becomes the minimum wait, on any retryable
     status; a hint over 60 s fails instead. LangChain's default classifier misses Gemini's body hint
     and gives up on such 429s.
+  - `isRetryableLlmError` exposes the same classification to jobs (e.g. the embedding backfill
+    fails its job for a retry only when retrying can help).
 - **Token usage:** run model calls inside a `TraceRecorder` step and pass `step.config` to `invoke`; a
   callback sums `usage_metadata` (works through `withStructuredOutput`).
 - **Token estimates** (`estimateTokens`, ~4 chars per token) are for budgets only (chunk cap, history
   window).
 - **Embeddings:** `gemini-embedding-001` truncated to 768 dims (`outputDimensionality`). Vectors are
-  not re-normalized: cosine distance is scale-invariant. Note that `@langchain/google-genai` returns an
-  empty vector for a failed batch instead of throwing; `core/indexing` treats any vector that is not
-  768 finite numbers as "not embedded" (C1).
+  not re-normalized: cosine distance is scale-invariant. `@langchain/google-genai`'s `embedDocuments`
+  returns empty vectors for a failed batch instead of throwing, so we use `ThrowingGoogleEmbeddings`:
+  one `embedQuery`-style request per text (same task type and dims) under `Promise.all`, so a failure
+  throws the provider's error and goes through the retry classifier. Any vector that is not 768 finite
+  numbers is still treated as "not embedded" (C1).
 
 ## Tests
 

@@ -47,7 +47,12 @@ try {
   // Chunks every current article version; embeds them only when a key is set (C1, D14).
   await indexing.backfill({ db, models, logger });
 } catch (error) {
-  logger.error({ err: error }, 'startup backfill failed');
-  await shutdown('error', 1);
+  if (error instanceof indexing.EmbeddingUnavailableError) {
+    // Provider down or rate-limited: chunks exist (keyword-searchable); a later backfill embeds them.
+    logger.warn({ err: error }, 'startup backfill could not embed; continuing without embeddings');
+  } else {
+    logger.error({ err: error }, 'startup backfill failed');
+    await shutdown('error', 1);
+  }
 }
 logger.info('worker idle (job processing arrives in Wave 1)');

@@ -4,7 +4,13 @@ import { type TestDatabase, startTestDatabase } from '@kb/db/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { noopLogger } from '../../src/deps.ts';
-import { backfill, embedChunks, prepareChunks, replaceChunks } from '../../src/indexing/index.ts';
+import {
+  EmbeddingUnavailableError,
+  backfill,
+  embedChunks,
+  prepareChunks,
+  replaceChunks,
+} from '../../src/indexing/index.ts';
 import { toPgBossDb } from '../../src/queue/index.ts';
 import {
   HashEmbeddings,
@@ -22,6 +28,35 @@ beforeAll(async () => {
 afterAll(async () => {
   await testDb?.stop();
 });
+
+/** Embeds `okCalls` batches, then rejects every call with `error`. */
+class FailingEmbeddings extends HashEmbeddings {
+  readonly error: Error;
+  okCalls: number;
+
+  constructor(error: Error, okCalls = 0) {
+    super();
+    this.error = error;
+    this.okCalls = okCalls;
+  }
+
+  override embedDocuments(documents: string[]) {
+    if (this.okCalls-- > 0) return super.embedDocuments(documents);
+    this.calls.push([...documents]);
+    return Promise.reject(this.error);
+  }
+}
+
+const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
+
+/** Test deps whose embeddings fail as `FailingEmbeddings`, recording error-level logs. */
+function failingDeps(embeddings: FailingEmbeddings, errors: unknown[] = []) {
+  return createTestDeps({
+    db: testDb.db,
+    models: createFakeModelProvider({ embeddings }),
+    logger: { ...noopLogger, error: (obj: unknown) => void errors.push(obj) },
+  });
+}
 
 async function chunkCount(where = sql`true`) {
   const [row] = await testDb.db.select({ n: count() }).from(articleChunks).where(where);
@@ -45,12 +80,42 @@ describe('backfill', () => {
     expect(await chunkCount()).toBe(30);
   });
 
-  it('stops early and leaves embeddings NULL while the embedding service fails', async () => {
-    const deps = createTestDeps({ db: testDb.db });
-    deps.models.embeddingModel.failing = true;
-    const result = await backfill(deps, { batchSize: 10 });
+  it('throws on a retryable embedding failure so the job is retried', async () => {
+    for (const error of [new Error('fetch failed'), httpError(429), httpError(503)]) {
+      const embeddings = new FailingEmbeddings(error);
+      const failure = await backfill(failingDeps(embeddings), { batchSize: 10 }).catch(
+        (thrown: unknown) => thrown,
+      );
+      expect(failure).toBeInstanceOf(EmbeddingUnavailableError);
+      expect((failure as Error).cause).toBe(error);
+      expect(embeddings.calls).toHaveLength(1);
+    }
+    expect(await chunkCount(isNull(articleChunks.embedding))).toBe(30);
+  });
+
+  it('does not throw on a fatal embedding failure: logs it, chunks stay NULL', async () => {
+    const error = httpError(401);
+    const errors: unknown[] = [];
+    const embeddings = new FailingEmbeddings(error);
+    const result = await backfill(failingDeps(embeddings, errors), { batchSize: 10 });
     expect(result).toMatchObject({ embedded: 0, failed: 10, pending: 30 });
-    expect(deps.models.embeddingModel.calls).toHaveLength(1);
+    expect(embeddings.calls).toHaveLength(1);
+    expect(errors).toEqual([{ err: error, batch: 10 }]);
+  });
+
+  it('keeps the batches embedded before a retryable failure, and the retry finishes the rest', async () => {
+    const embeddings = new FailingEmbeddings(httpError(503), 1);
+    await expect(backfill(failingDeps(embeddings), { batchSize: 10 })).rejects.toThrow(
+      EmbeddingUnavailableError,
+    );
+    expect(await chunkCount(isNull(articleChunks.embedding))).toBe(20);
+
+    const retry = createTestDeps({ db: testDb.db });
+    const result = await backfill(retry, { batchSize: 10 });
+    expect(result).toMatchObject({ embedded: 20, failed: 0, pending: 0 });
+    expect(retry.models.embeddingModel.embeddedCount).toBe(20);
+
+    await testDb.db.update(articleChunks).set({ embedding: null }); // reset for the next test
   });
 
   it('embeds every NULL embedding in batches once a key is configured, then embeds nothing', async () => {
@@ -109,7 +174,7 @@ describe('embedChunks / replaceChunks', () => {
     failing.models.embeddingModel.failing = true;
     expect((await embedChunks(failing, chunks))[0]?.embedding).toBeNull();
 
-    // @langchain/google-genai returns [] for a failed batch instead of throwing.
+    // A successful response with empty vectors.
     class EmptyEmbeddings extends HashEmbeddings {
       override embedDocuments(documents: string[]) {
         return Promise.resolve(documents.map(() => [] as number[]));

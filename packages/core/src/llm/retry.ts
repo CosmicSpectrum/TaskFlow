@@ -96,19 +96,27 @@ export function retryHintMs(error: ProviderError): number | undefined {
 }
 
 /**
+ * Whether retrying a failed provider call can help (later, or right away):
+ * - Yes: 408, 409, 429, every 5xx (incl. Anthropic's 529 "overloaded"), network errors (no status).
+ * - No: every other 4xx (bad request, auth, not found, wrong model), and aborts.
+ * Shared by the call-level classifier below and by jobs that decide whether to fail for a retry.
+ */
+export function isRetryableLlmError(error: unknown): boolean {
+  if (!(error instanceof Error)) return true;
+  if (error.name === 'AbortError' || error.message.startsWith('AbortError')) return false;
+  const status = statusOf(error);
+  return status === undefined || status < 400 || status >= 500 || RETRYABLE_4XX.has(status);
+}
+
+/**
  * `onFailedAttempt` for LangChain's AsyncCaller. Returning lets the caller retry (after its
  * exponential, jittered delay, or `retryAfterMs` if longer); throwing stops retrying.
- * - Retry: 408, 409, 429, every 5xx (incl. Anthropic's 529 "overloaded"), network errors (no status).
- * - Stop: every other 4xx (bad request, auth, not found: retrying cannot help), and aborts.
- * - A retry hint (header or Gemini body) becomes the minimum wait; over a minute, stop.
+ * Stops on errors that are not retryable (`isRetryableLlmError`). A retry hint (header or Gemini
+ * body) becomes the minimum wait; a hint over a minute stops too.
  */
 export function onFailedLlmAttempt(error: unknown): void {
+  if (!isRetryableLlmError(error)) throw error;
   if (!(error instanceof Error)) return;
-  if (error.name === 'AbortError' || error.message.startsWith('AbortError')) throw error;
-  const status = statusOf(error);
-  if (status !== undefined && status >= 400 && status < 500 && !RETRYABLE_4XX.has(status)) {
-    throw error;
-  }
   const hintMs = retryHintMs(error);
   if (hintMs === undefined) return;
   if (hintMs > MAX_RETRY_AFTER_MS) throw error;

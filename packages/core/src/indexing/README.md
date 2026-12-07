@@ -48,6 +48,8 @@ backfill after deleting the chunks).
 | Unclosed code fence                      | Everything after it is one code block (never split inside).         |
 | Empty body                               | No chunks.                                                          |
 | No API key / embedding failure (C1)      | Chunks stored with `embedding = NULL`: keyword-searchable at once.  |
+| Backfill: retryable (429, 5xx, network)  | Throws `EmbeddingUnavailableError`: the job retries with backoff.   |
+| Backfill: fatal (bad key, other 4xx)     | Logged at error level, no throw; chunks stay `NULL` (pending).      |
 | Wrong-sized or empty vector from the API | Treated as a failure: `NULL`, backfilled later; logged with counts. |
 
 ## Functions
@@ -59,5 +61,9 @@ backfill after deleting the chunks).
   version is inserted; stores the chunks under that article and version.
 - `backfill(deps)` — idempotent and self-healing: removes chunks of non-current/archived versions,
   creates chunks for current active versions that have none (the seed creates none; no LLM needed), then
-  embeds NULL embeddings in batches when a key is configured, stopping early if a whole batch fails.
+  embeds NULL embeddings in batches when a key is configured, saving each batch as it goes. A batch that
+  still fails after the call-level retries (`llm/retry.ts`) either throws `EmbeddingUnavailableError`
+  (retryable: the job is retried and resumes, earlier batches stay embedded) or, for a fatal error
+  (`isRetryableLlmError` false), is logged at error level and stops the run without throwing: the
+  chunks stay keyword-searchable and `/api/status` keeps counting them as pending.
 - `countPendingEmbeddings(db)` — for `GET /api/status`.

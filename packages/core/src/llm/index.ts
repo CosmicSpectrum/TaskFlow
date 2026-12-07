@@ -4,6 +4,7 @@ export {
   LLM_MAX_RETRIES,
   MAX_RETRY_AFTER_MS,
   geminiRetryDelayMs,
+  isRetryableLlmError,
   onFailedLlmAttempt,
   retryAfterHeaderMs,
   retryAfterMsHeaderMs,

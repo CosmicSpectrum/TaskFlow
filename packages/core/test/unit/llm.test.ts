@@ -9,6 +9,7 @@ import {
   createModelProvider,
   estimateTokens,
   geminiRetryDelayMs,
+  isRetryableLlmError,
   MAX_RETRY_AFTER_MS,
   modelForTask,
   onFailedLlmAttempt,
@@ -18,6 +19,7 @@ import {
   temperatureForTask,
   type LlmTask,
 } from '../../src/llm/index.ts';
+import { ThrowingGoogleEmbeddings } from '../../src/llm/provider.ts';
 import { TraceRecorder } from '../../src/trace/index.ts';
 import {
   HashEmbeddings,
@@ -114,6 +116,16 @@ describe('retry policy', () => {
     for (const error of shapes(status)) stops(error);
   });
 
+  it('isRetryableLlmError shares the classification (for jobs)', () => {
+    expect(isRetryableLlmError(new Error('fetch failed'))).toBe(true);
+    expect(isRetryableLlmError(shapes(429)[0])).toBe(true);
+    expect(isRetryableLlmError(shapes(503)[0])).toBe(true);
+    expect(isRetryableLlmError(shapes(401)[0])).toBe(false);
+    expect(isRetryableLlmError(new Error('[400 Bad Request] API key not valid'))).toBe(false);
+    // A hint over the limit stops the call-level retry, but a later job retry can still succeed.
+    expect(isRetryableLlmError(withHeaders({ 'retry-after': '3600' }))).toBe(true);
+  });
+
   it('retries network errors without a status, stops on aborts', () => {
     retries(new Error('fetch failed'));
     stops(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }));
@@ -173,6 +185,44 @@ describe('retry policy', () => {
     stops(withHeaders({ 'retry-after-ms': String(MAX_RETRY_AFTER_MS + 1) }));
     stops(Object.assign(new Error('Please retry in 3600s'), { status: 429 }));
     retries(withHeaders({ 'retry-after': String(MAX_RETRY_AFTER_MS / 1000) }));
+  });
+});
+
+describe('Gemini document embeddings', () => {
+  const config = parseConfig({ GOOGLE_API_KEY: 'test-key-not-real' });
+
+  it('keep the document task type and 768 dims', () => {
+    const embeddings = createModelProvider(config).embeddings('document');
+    expect(embeddings).toBeInstanceOf(ThrowingGoogleEmbeddings);
+    expect(embeddings).toMatchObject({
+      taskType: 'RETRIEVAL_DOCUMENT',
+      outputDimensionality: 768,
+    });
+  });
+
+  it('throw the provider error from embedDocuments, through the retry classifier', async () => {
+    const rejected = Object.assign(new Error('[400 Bad Request] API key not valid'), {
+      status: 400,
+    });
+    class StubbedEmbeddings extends ThrowingGoogleEmbeddings {
+      requests = 0;
+      protected override _embedQueryContent(text: string): Promise<number[]> {
+        this.requests += 1;
+        return text === 'bad' ? Promise.reject(rejected) : Promise.resolve([1, 2, 3]);
+      }
+    }
+    const embeddings = new StubbedEmbeddings({
+      apiKey: 'test-key-not-real',
+      maxRetries: 4,
+      onFailedAttempt: onFailedLlmAttempt,
+    });
+    expect(await embeddings.embedDocuments(['a', 'b'])).toEqual([
+      [1, 2, 3],
+      [1, 2, 3],
+    ]);
+    embeddings.requests = 0;
+    await expect(embeddings.embedDocuments(['a', 'bad'])).rejects.toBe(rejected);
+    expect(embeddings.requests).toBe(2); // one attempt: a 400 is not retried
   });
 });
 

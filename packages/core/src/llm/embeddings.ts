@@ -16,8 +16,8 @@ export function isValidEmbedding(vector: unknown): vector is number[] {
  * One embedding or `null` per input text, from what the provider returned. Callers carry on without
  * the `null` ones (C1: stored with a NULL embedding, or keyword-only search).
  *
- * `@langchain/google-genai` does not throw when a batch request fails: it returns empty vectors and
- * drops the error. So this is where such failures become visible, as a warning with the counts.
+ * A failed request throws (see `ThrowingGoogleEmbeddings`); this catches the subtler case of a
+ * successful response with an empty or wrong-sized vector, logged as a warning with the counts.
  */
 export function validEmbeddingsOrNull(
   logger: Logger,

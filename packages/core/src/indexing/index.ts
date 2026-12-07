@@ -4,6 +4,7 @@ import type { VersionStatus } from '@kb/shared';
 
 import type { CoreDeps } from '../deps.ts';
 import { validEmbeddingsOrNull } from '../llm/embeddings.ts';
+import { isRetryableLlmError } from '../llm/retry.ts';
 import { type ChunkerOptions, chunkEmbeddingText, splitArticleBody } from './chunker.ts';
 
 export {
@@ -60,37 +61,51 @@ export async function prepareChunks(
 }
 
 /**
- * Embeds chunk texts (document task type). Call it OUTSIDE any transaction. Never throws and never
- * blocks a write (C1): without an API key, or when the provider fails, every embedding is `null`;
- * a vector of the wrong size is also turned into `null`. The worker's backfill fills them in later.
+ * Embeds chunk texts (document task type). Call it OUTSIDE any transaction. Never throws (C1):
+ * without an API key, or when the provider fails, every embedding is `null`; a vector of the wrong
+ * size is also turned into `null`. The worker's backfill fills them in later.
  */
 export async function embedChunks(
   deps: Pick<CoreDeps, 'models' | 'logger'>,
   chunks: readonly PreparedChunk[],
 ): Promise<EmbeddedChunk[]> {
-  const vectors = await embedTexts(
-    deps,
-    chunks.map((c) => c.embeddingText),
-  );
+  const texts = chunks.map((c) => c.embeddingText);
+  let vectors: (number[] | null)[] = texts.map(() => null);
+  if (deps.models.configured) {
+    try {
+      vectors = await embedDocuments(deps, texts);
+    } catch (error) {
+      deps.logger.warn(
+        { err: error, total: texts.length },
+        'embedding failed; chunks are stored without embeddings and backfilled later',
+      );
+    }
+  }
   return chunks.map((chunk, i) => ({ ...chunk, embedding: vectors[i] ?? null }));
 }
 
-/** Document embeddings for `texts`, `null` per text that could not be embedded. Never throws. */
-async function embedTexts(
+/**
+ * Document embeddings for `texts`, `null` per empty or wrong-sized vector. Throws the provider's
+ * error when the call still fails after the call-level retries (`llm/retry.ts`).
+ */
+async function embedDocuments(
   deps: Pick<CoreDeps, 'models' | 'logger'>,
   texts: readonly string[],
 ): Promise<(number[] | null)[]> {
   if (texts.length === 0) return [];
-  if (!deps.models.configured) return texts.map(() => null);
-  try {
-    const vectors = await deps.models.embeddings('document').embedDocuments([...texts]);
-    return validEmbeddingsOrNull(deps.logger, 'document', texts.length, vectors);
-  } catch (error) {
-    deps.logger.warn(
-      { err: error, total: texts.length },
-      'embedding failed; chunks are stored without embeddings and backfilled later',
-    );
-    return texts.map(() => null);
+  const vectors = await deps.models.embeddings('document').embedDocuments([...texts]);
+  return validEmbeddingsOrNull(deps.logger, 'document', texts.length, vectors);
+}
+
+/**
+ * Thrown by `backfill` when embedding fails with a retryable error (rate limit, 5xx, network) even
+ * after the call-level retries. The job fails, so the queue retries it with backoff; chunks embedded
+ * before the failure stay embedded. `cause` is the provider's error.
+ */
+export class EmbeddingUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super('embedding provider unavailable; the backfill will be retried', { cause });
+    this.name = 'EmbeddingUnavailableError';
   }
 }
 
@@ -143,7 +158,7 @@ export interface BackfillResult {
   chunksCreated: number;
   /** Chunks that received an embedding in this run. */
   embedded: number;
-  /** Chunks whose embedding failed in this run (left NULL for the next run). */
+  /** Chunks whose embedding failed in this run (left NULL, still keyword-searchable). */
   failed: number;
   /** True when no key is configured, so embedding was skipped. */
   embeddingSkipped: boolean;
@@ -161,8 +176,13 @@ export const BACKFILL_BATCH_SIZE = 50;
  *    `article_chunks` only holds current versions of active articles).
  * 2. Creates chunks (embedding NULL) for every current active version that has none: the seed creates
  *    no chunks. Needs no LLM.
- * 3. If a key is configured, embeds every chunk with a NULL embedding in batches. Stops early when a
- *    whole batch fails (provider down) so it does not hammer it; the next run continues.
+ * 3. If a key is configured, embeds every chunk with a NULL embedding in batches, each batch saved
+ *    as soon as it is embedded. When a batch fails after the call-level retries:
+ *    - retryable error (rate limit, 5xx, network): throws `EmbeddingUnavailableError`, so the job is
+ *      retried with backoff and continues where this run stopped;
+ *    - fatal error (bad key, wrong model, other 4xx): logs it at error level and stops without
+ *      throwing (retrying cannot help); the chunks stay NULL and are counted as pending.
+ *    A batch whose vectors are all invalid also stops the run (logged as a warning).
  *
  * Safe to run concurrently with writes: step 2 locks the article row and re-checks its current
  * version, and step 3 only fills embeddings that are still NULL.
@@ -253,10 +273,21 @@ export async function backfill(
       if (batch.length === 0) break;
       lastId = batch[batch.length - 1]?.id;
 
-      const vectors = await embedTexts(
-        deps,
-        batch.map((c) => chunkEmbeddingText(c.title, c.content)),
-      );
+      let vectors: (number[] | null)[];
+      try {
+        vectors = await embedDocuments(
+          deps,
+          batch.map((c) => chunkEmbeddingText(c.title, c.content)),
+        );
+      } catch (error) {
+        if (isRetryableLlmError(error)) throw new EmbeddingUnavailableError(error);
+        logger.error(
+          { err: error, batch: batch.length },
+          'embedding backfill stopped: the provider rejected the request (check the API key and model); chunks stay keyword-only',
+        );
+        failed += batch.length;
+        break;
+      }
       let batchEmbedded = 0;
       for (const [i, chunk] of batch.entries()) {
         const vector = vectors[i];
