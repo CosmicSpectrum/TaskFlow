@@ -72,7 +72,8 @@ export const ConfigSchema = z.object({
   // --- Change intake and jobs (D5, D8)
   CHANGELOG_FEED_URL: z.url().default('http://localhost:4000'),
   FEED_POLL_CRON: z.string().trim().min(1).default('* * * * *'),
-  FEED_RELEASE_INTERVAL_SECONDS: positiveInt.default(60),
+  /** 0 = the mock feed releases every change at once. */
+  FEED_RELEASE_INTERVAL_SECONDS: z.coerce.number().int().min(0).default(60),
   WORKER_CONCURRENCY: positiveInt.default(2),
 
   // --- Seed data (@kb/db seed). Unset → the repository's `data/` directory.
