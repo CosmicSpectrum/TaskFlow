@@ -1,12 +1,23 @@
 /**
  * Learning loop (owner: B4, `core/lessons/`), D10 + C5 + C6.
  */
-import type { ChangeType, LessonFeedbackKind, ProposalEdit, ProposedContent } from '@kb/shared';
+import type { RunnableConfig } from '@langchain/core/runnables';
+import { articleVersions, lessonSources, productChanges, proposals, reviewLessons } from '@kb/db';
+import { and, asc, eq, isNotNull, sql } from '@kb/db/orm';
+import {
+  CHANGE_TYPES,
+  type ChangeType,
+  type LessonFeedbackKind,
+  type ProposalEdit,
+  type ProposedContent,
+} from '@kb/shared';
 
 import type { CoreDeps } from '../deps.ts';
-import { NotImplementedError } from '../errors.ts';
-
-const OWNER = 'B4 (core/changes, core/lessons)' as const;
+import { LlmNotConfiguredError, NotFoundError } from '../errors.ts';
+import { isValidEmbedding } from '../llm/embeddings.ts';
+import { embedQueries } from '../retrieval/hybrid.ts';
+import { ComplianceSchema, compliancePrompt } from './prompts/compliance.ts';
+import { LessonSchema, type LessonPromptInput, lessonPrompt } from './prompts/lesson.ts';
 
 /** Lessons injected into the plan and draft prompts per change (D10: top ~5). */
 export const MAX_APPLIED_LESSONS = 5;
@@ -20,11 +31,127 @@ export const MAX_APPLIED_LESSONS = 5;
  * extractor); `@llm` scenarios "A rejection becomes a general reviewer lesson", "Case-specific feedback
  * produces no lesson".
  */
-export function extractLesson(
-  _deps: CoreDeps,
-  _input: { proposalId: string; kind: LessonFeedbackKind },
+export async function extractLesson(
+  deps: CoreDeps,
+  input: { proposalId: string; kind: LessonFeedbackKind },
 ): Promise<{ lessonId: string | null }> {
-  throw new NotImplementedError('lessons.extractLesson', OWNER);
+  const log = deps.logger.child({ proposalId: input.proposalId, kind: input.kind });
+  const [row] = await deps.db
+    .select({ proposal: proposals, change: productChanges })
+    .from(proposals)
+    .innerJoin(productChanges, eq(productChanges.id, proposals.changeId))
+    .where(eq(proposals.id, input.proposalId));
+  if (!row) throw new NotFoundError('proposal', input.proposalId);
+  const { proposal, change } = row;
+
+  // A job retried after its insert committed must not create a second lesson.
+  const [existing] = await deps.db
+    .select({ lessonId: lessonSources.lessonId })
+    .from(lessonSources)
+    .where(and(eq(lessonSources.proposalId, proposal.id), eq(lessonSources.kind, input.kind)));
+  if (existing) return { lessonId: existing.lessonId };
+
+  const feedback = await loadFeedback(deps, proposal, input.kind);
+  if (!feedback) {
+    log.info('no usable reviewer feedback: no lesson');
+    return { lessonId: null };
+  }
+  if (!deps.models.configured) throw new LlmNotConfiguredError('lesson');
+
+  const articleTitle = await loadArticleTitle(deps, proposal);
+  const output = await deps.models
+    .chat('lesson')
+    .withStructuredOutput(LessonSchema, { name: 'lesson' })
+    .invoke(
+      lessonPrompt({
+        change: {
+          changeType: change.changeType ?? 'update',
+          text: change.title ? `${change.title}\n\n${change.description}` : change.description,
+        },
+        proposal: {
+          type: proposal.type,
+          articleTitle,
+          rationale: proposal.rationale,
+          edits: proposal.edits,
+        },
+        feedback,
+      }),
+    );
+
+  const rule = output.rule.trim();
+  if (output.noLesson || rule === '') {
+    log.info({ explanation: output.explanation }, 'feedback is case-specific: no lesson');
+    return { lessonId: null };
+  }
+  // The scope must name at least one change type; fall back to the change's own type.
+  const scope: ChangeType[] =
+    output.scope.length > 0
+      ? [...new Set(output.scope)]
+      : change.changeType
+        ? [change.changeType]
+        : [...CHANGE_TYPES];
+
+  const [embedding] = await deps.models.embeddings('document').embedDocuments([rule]);
+  if (!isValidEmbedding(embedding)) {
+    // Without an embedding the lesson could never be retrieved; fail so the job retries.
+    throw new Error('lesson embedding is empty or invalid');
+  }
+
+  const lessonId = await deps.db.transaction(async (tx) => {
+    const [lesson] = await tx
+      .insert(reviewLessons)
+      .values({ rule, scope, embedding })
+      .returning({ id: reviewLessons.id });
+    if (!lesson) throw new Error('inserting the lesson returned no row');
+    await tx
+      .insert(lessonSources)
+      .values({ lessonId: lesson.id, proposalId: proposal.id, kind: input.kind });
+    return lesson.id;
+  });
+  log.info({ lessonId, rule, scope }, 'reviewer lesson created');
+  return { lessonId };
+}
+
+type ProposalRow = typeof proposals.$inferSelect;
+
+/**
+ * The reviewer's feedback: the rejection reason, or the drafted vs published text of an
+ * edit-and-accept. Null when there is nothing to learn from (C8: no reason, no lesson).
+ */
+async function loadFeedback(
+  deps: CoreDeps,
+  proposal: ProposalRow,
+  kind: LessonFeedbackKind,
+): Promise<LessonPromptInput['feedback'] | null> {
+  const reason = proposal.reviewReason?.trim() || null;
+  if (kind === 'rejected') return reason ? { kind, reason } : null;
+
+  if (!proposal.proposed || !proposal.resultingVersionId) return null;
+  const [published] = await deps.db
+    .select({ bodyMd: articleVersions.bodyMd, title: articleVersions.title })
+    .from(articleVersions)
+    .where(eq(articleVersions.id, proposal.resultingVersionId));
+  if (!published) return null;
+  return {
+    kind,
+    drafted: contentText(proposal.proposed),
+    published: contentText(published),
+    reason,
+  };
+}
+
+function contentText(content: Pick<ProposedContent, 'title' | 'bodyMd'>): string {
+  return `# ${content.title}\n\n${content.bodyMd}`;
+}
+
+async function loadArticleTitle(deps: CoreDeps, proposal: ProposalRow): Promise<string | null> {
+  if (proposal.proposed) return proposal.proposed.title;
+  if (!proposal.baseVersionId) return null;
+  const [base] = await deps.db
+    .select({ title: articleVersions.title })
+    .from(articleVersions)
+    .where(eq(articleVersions.id, proposal.baseVersionId));
+  return base?.title ?? null;
 }
 
 /** A lesson retrieved for a change. */
@@ -43,11 +170,32 @@ export interface RetrievedLesson {
  * Specs: learning-loop.feature "Lessons are filtered by change type only", "Only the most relevant
  * lessons are applied", "Relevant lessons are given to drafting and recorded on the proposals".
  */
-export function retrieveLessons(
-  _deps: CoreDeps,
-  _input: { changeType: ChangeType; text: string; k?: number },
+export async function retrieveLessons(
+  deps: CoreDeps,
+  input: { changeType: ChangeType; text: string; k?: number },
 ): Promise<RetrievedLesson[]> {
-  throw new NotImplementedError('lessons.retrieveLessons', OWNER);
+  const k = input.k ?? MAX_APPLIED_LESSONS;
+  const [embedding] = await embedQueries(deps, [input.text]);
+  if (!embedding) return [];
+
+  const distance = sql<number>`${reviewLessons.embedding} <=> ${JSON.stringify(embedding)}::vector`;
+  const rows = await deps.db.transaction(async (tx) => {
+    // The scope filter runs after the HNSW scan; iterative scans keep going until k rows pass it.
+    await tx.execute(sql`SELECT set_config('hnsw.iterative_scan', 'strict_order', true)`);
+    return tx
+      .select({ id: reviewLessons.id, rule: reviewLessons.rule, distance })
+      .from(reviewLessons)
+      .where(
+        and(
+          eq(reviewLessons.status, 'active'),
+          isNotNull(reviewLessons.embedding),
+          sql`${reviewLessons.scope} @> ARRAY[${input.changeType}]::change_type[]`,
+        ),
+      )
+      .orderBy(distance, asc(reviewLessons.id))
+      .limit(k);
+  });
+  return rows.map((row) => ({ id: row.id, rule: row.rule, similarity: 1 - Number(row.distance) }));
 }
 
 /** A draft as seen by the compliance check. */
@@ -70,12 +218,46 @@ export interface ComplianceResult {
  * Flash-lite judge (task `compliance`) in the validation step (D10): does the draft break any applied
  * lesson? The change graph regenerates once naming the violated lessons; if the second draft still
  * violates, the proposal is saved with a `lesson_conflict` warning "may conflict with lesson #N" (C5).
+ * `config` carries a trace step's callbacks so token usage is recorded.
  * Specs: learning-loop.feature "A draft that breaks an applied lesson is regenerated once", "A draft
  * that still breaks a lesson is saved with a visible warning".
  */
-export function checkCompliance(
-  _deps: CoreDeps,
-  _input: { draft: DraftForCompliance; lessons: readonly RetrievedLesson[] },
+export async function checkCompliance(
+  deps: CoreDeps,
+  input: { draft: DraftForCompliance; lessons: readonly Pick<RetrievedLesson, 'id' | 'rule'>[] },
+  config?: RunnableConfig,
 ): Promise<ComplianceResult> {
-  throw new NotImplementedError('lessons.checkCompliance', OWNER);
+  if (input.lessons.length === 0) return { compliant: true, violations: [] };
+  const output = await deps.models
+    .chat('compliance')
+    .withStructuredOutput(ComplianceSchema, { name: 'compliance' })
+    .invoke(
+      compliancePrompt({ lessons: input.lessons, draft: formatDraftForCompliance(input.draft) }),
+      config,
+    );
+
+  // The judge names lessons by their number in the prompt (#1 = lessons[0]); unknown numbers are ignored.
+  const violations: ComplianceResult['violations'] = [];
+  for (const violation of output.violations) {
+    const lesson = input.lessons[violation.lesson - 1];
+    if (lesson && !violations.some((v) => v.lessonId === lesson.id)) {
+      violations.push({ lessonId: lesson.id, explanation: violation.explanation });
+    }
+  }
+  return { compliant: violations.length === 0, violations };
+}
+
+/** The draft as text for the judge: the edits of an update, the full text of a new article. */
+export function formatDraftForCompliance(draft: DraftForCompliance): string {
+  const target = draft.articleId ?? 'a new article';
+  if (draft.type === 'update') {
+    const edits = draft.edits.map(
+      (e, i) => `Edit ${i + 1}: replace "${e.find}" with "${e.replace}" (${e.reason})`,
+    );
+    return `Update of ${target}.\n${edits.join('\n')}`;
+  }
+  if (draft.type === 'create' && draft.proposed) {
+    return `New article "${draft.proposed.title}" (${draft.proposed.category}).\n\n${draft.proposed.bodyMd}`;
+  }
+  return `Archive ${target}. Rationale: ${draft.rationale}`;
 }
