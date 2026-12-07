@@ -49,9 +49,9 @@ export function truncateForTrace(value: unknown, maxChars = TRACE_OUTPUT_MAX_CHA
 
 /**
  * Per-run trace shared by the answer graph and the change graph (D16): each `step` records name,
- * start time, latency, model, input/output tokens and a truncated output in the `@kb/shared`
- * `TraceStep` shape. `toJSON()` is what goes into the `trace` jsonb column of `questions` /
- * `proposals`.
+ * start time, latency, model, input / output / thinking tokens and a truncated output in the
+ * `@kb/shared` `TraceStep` shape. `toJSON()` is what goes into the `trace` jsonb column of
+ * `questions` / `proposals`.
  *
  * ```ts
  * const trace = new TraceRecorder({ clock: deps.clock });
@@ -83,6 +83,7 @@ export class TraceRecorder {
     let model = options.model;
     let extraInput = 0;
     let extraOutput = 0;
+    let extraThinking = 0;
     let output: { value: unknown } | undefined;
     const context: StepContext = {
       config: { callbacks: [collector] },
@@ -92,6 +93,7 @@ export class TraceRecorder {
       addUsage: (usage) => {
         extraInput += usage.inputTokens;
         extraOutput += usage.outputTokens;
+        extraThinking += usage.thinkingTokens;
       },
       setOutput: (value) => {
         output = { value };
@@ -101,7 +103,8 @@ export class TraceRecorder {
     const record = (recorded: unknown) => {
       const seenModels = [...collector.models];
       const resolvedModel = model ?? (seenModels.length > 0 ? seenModels.join(',') : undefined);
-      const usedTokens = collector.calls > 0 || extraInput > 0 || extraOutput > 0;
+      const usedTokens =
+        collector.calls > 0 || extraInput > 0 || extraOutput > 0 || extraThinking > 0;
       const step: TraceStep = {
         name,
         startedAt,
@@ -111,6 +114,7 @@ export class TraceRecorder {
           ? {
               inputTokens: collector.inputTokens + extraInput,
               outputTokens: collector.outputTokens + extraOutput,
+              thinkingTokens: collector.thinkingTokens + extraThinking,
             }
           : {}),
         output: truncateForTrace(recorded, this.#maxOutputChars),
@@ -139,8 +143,9 @@ export class TraceRecorder {
       (sum, s) => ({
         inputTokens: sum.inputTokens + (s.inputTokens ?? 0),
         outputTokens: sum.outputTokens + (s.outputTokens ?? 0),
+        thinkingTokens: sum.thinkingTokens + (s.thinkingTokens ?? 0),
       }),
-      { inputTokens: 0, outputTokens: 0 },
+      { inputTokens: 0, outputTokens: 0, thinkingTokens: 0 },
     );
   }
 

@@ -9,10 +9,17 @@ function shortOutput(output: unknown): string {
   return text.length > OUTPUT_CHARS ? `${text.slice(0, OUTPUT_CHARS)}…` : text;
 }
 
-function stepCost({ latencyMs, inputTokens = 0, outputTokens = 0 }: TraceStep): string {
+function stepCost({
+  latencyMs,
+  inputTokens = 0,
+  outputTokens = 0,
+  thinkingTokens = 0,
+}: TraceStep): string {
   const latency = `${latencyMs.toLocaleString()} ms`;
-  const tokens = inputTokens + outputTokens;
-  return tokens > 0 ? `${latency} · ${tokens.toLocaleString()} tokens` : latency;
+  const tokens = inputTokens + outputTokens + thinkingTokens;
+  if (tokens === 0) return latency;
+  const thinking = thinkingTokens > 0 ? ` (${thinkingTokens.toLocaleString()} thinking)` : '';
+  return `${latency} · ${tokens.toLocaleString()} tokens${thinking}`;
 }
 
 /** The "Why?" panel: the pipeline steps behind a proposal. */

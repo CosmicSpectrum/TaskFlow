@@ -63,8 +63,10 @@ describe('fake run', () => {
     expect(text).toContain('q14 (run 1): CHG-001 proposed');
     expect(text).toContain('q03: passed 0/2');
     expect(text).toContain('WRONG-ANSWER RATE   20.0% (6/30)');
-    expect(text).toContain('System tokens       0 in, 0 out, $0.0000');
-    expect(text).toMatch(/Judge tokens +[\d,]+ in, [\d,]+ out, n\/a \(no price for fake-judge\)/);
+    expect(text).toContain('System tokens       0 in, 0 out + 0 thinking, $0.0000');
+    expect(text).toMatch(
+      /Judge tokens +[\d,]+ in, [\d,]+ out \+ 0 thinking, n\/a \(no price for fake-judge\)/,
+    );
     expect(text).toMatch(/judge \(fake-judge\): 36 calls, \d+,\d{3} in/);
   });
 

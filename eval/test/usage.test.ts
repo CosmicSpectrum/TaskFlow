@@ -1,4 +1,4 @@
-import { createFakeModelProvider } from '@kb/core/testing';
+import { ScriptedChatModel, createFakeModelProvider } from '@kb/core/testing';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -19,6 +19,22 @@ describe('meterModels', () => {
     expect(usage).toMatchObject({ task: 'judge', model: 'fake-judge', calls: 2 });
     expect(usage?.inputTokens).toBeGreaterThan(0);
     expect(usage?.outputTokens).toBeGreaterThan(0);
+    expect(usage?.thinkingTokens).toBe(0);
+  });
+
+  it('counts thinking apart from the visible reply, as Gemini reports it', async () => {
+    const fake = createFakeModelProvider({
+      chat: {
+        judge: new ScriptedChatModel({
+          model: 'fake-judge',
+          responses: ['ok'],
+          thinkingTokens: 70,
+        }),
+      },
+    });
+    const meter = meterModels(fake);
+    await meter.models.chat('judge').invoke('think first');
+    expect(meter.usage()[0]?.thinkingTokens).toBe(70);
   });
 
   it('keeps the judge apart from the system even on the same model', async () => {
@@ -53,10 +69,11 @@ describe('estimateCost', () => {
     model,
     calls: 1,
     inputTokens: 1_000_000,
-    outputTokens: 100_000,
+    outputTokens: 40_000,
+    thinkingTokens: 60_000,
   });
 
-  it('prices input and output per model', () => {
+  it('prices input, and output plus thinking as billed output, per model', () => {
     const cost = estimateCost([usage('gemini-4-hydrogen'), usage('gemini-3.8-flash')]);
     expect(cost.usd).toBeCloseTo(1.5 + 0.75 + 0.75 + 0.375);
     expect(cost.unpriced).toEqual([]);

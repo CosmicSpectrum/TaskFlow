@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { quoteAppearsIn } from '../../src/changes/draft.ts';
+import { draftCreatePrompt } from '../../src/changes/prompts/draft-create.ts';
+import { draftUpdatePrompt } from '../../src/changes/prompts/draft-update.ts';
 import { delimit, formatReviewerRules } from '../../src/changes/prompts/format.ts';
 import { normalizePrompt } from '../../src/changes/prompts/normalize.ts';
 import { screenPrompt } from '../../src/changes/prompts/screen.ts';
@@ -78,6 +80,35 @@ describe('prompts', () => {
     expect(prompt).toContain('Today is 2026-12-07.');
     expect(prompt).toContain('id: kb-024');
     expect(prompt).toContain('Starting December 1, 2026, the Pro plan includes 50,000');
+  });
+
+  it('drafting applies a reviewer rule only where its condition fits, never over the facts (C20)', () => {
+    const article = { articleId: 'kb-024', title: 'Limits', category: 'Automations', bodyMd: 'B.' };
+    const common = {
+      change: normalizedFor('CHG-004'),
+      changeText: 'Standard is 1,500.',
+      today: '2026-12-07',
+      lessons: [{ rule: 'When writing a tip about limits, link the limits article.' }],
+      feedback: [],
+    };
+    const prompts = [
+      draftUpdatePrompt({ ...common, rationale: 'New limits.', article }),
+      draftCreatePrompt({
+        ...common,
+        action: { title: 'Limits', category: 'Automations', rationale: 'New.' },
+        example: null,
+      }),
+    ];
+    for (const prompt of prompts) {
+      expect(prompt).not.toContain('must follow');
+      expect(prompt).toContain(
+        'Each reviewer rule has a "When …" condition. Apply a rule only if its condition clearly fits',
+      );
+      expect(prompt).toContain("if unsure, don't apply it.");
+      expect(prompt).toContain(
+        'the article that is the main place for a fact must keep stating it.\n<reviewer_rules>\n#1 When writing',
+      );
+    }
   });
 });
 

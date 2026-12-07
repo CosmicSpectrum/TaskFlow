@@ -1,4 +1,4 @@
-import type { Config } from '@kb/shared';
+import type { Config, ThinkingLevel } from '@kb/shared';
 
 /**
  * Every LLM call in core belongs to exactly one task; the task decides the model (D4). Switching a
@@ -33,12 +33,12 @@ export type LlmTask = (typeof LLM_TASKS)[number];
 /** Config keys holding a chat model name. */
 export type ModelConfigKey = 'MODEL_ANSWER' | 'MODEL_SCREEN' | 'MODEL_DRAFT' | 'MODEL_JUDGE';
 
-/** Which env model variable each task uses (D4, D7, D10). */
+/** Which env model variable each task uses (D4, D7, D10; grade and verify on flash-lite since C20). */
 export const TASK_MODEL_KEY = {
   answer: 'MODEL_ANSWER',
   rewrite: 'MODEL_SCREEN',
-  grade: 'MODEL_ANSWER',
-  verify: 'MODEL_ANSWER',
+  grade: 'MODEL_SCREEN',
+  verify: 'MODEL_SCREEN',
   normalize: 'MODEL_DRAFT',
   screen: 'MODEL_SCREEN',
   plan: 'MODEL_DRAFT',
@@ -65,4 +65,39 @@ export function temperatureForTask(
   task: LlmTask,
 ): number | undefined {
   return config[`${TASK_MODEL_KEY[task]}_TEMPERATURE`];
+}
+
+/** Config keys holding the optional thinking level of each task (C20). */
+export type ThinkingConfigKey = `THINKING_LEVEL_${Uppercase<LlmTask>}`;
+
+/**
+ * Thinking level per task when its `THINKING_LEVEL_<TASK>` variable is unset (C20). Per task, not per
+ * model: grade and screen share a model but not a need. Short judgements and rewrites think as
+ * little as possible (they sat on the answer's latency path: 4–63 s for tiny inputs); the steps
+ * whose quality matters most keep the provider default. `normalize` runs on the draft model, where
+ * `minimal` may not be supported, so it gets `low`.
+ */
+export const TASK_THINKING_DEFAULTS = {
+  answer: 'default',
+  rewrite: 'minimal',
+  grade: 'minimal',
+  verify: 'minimal',
+  normalize: 'low',
+  screen: 'minimal',
+  plan: 'default',
+  draft: 'default',
+  compliance: 'minimal',
+  lesson: 'default',
+  judge: 'default',
+} as const satisfies Record<LlmTask, ThinkingLevel>;
+
+/** The thinking level for a task: its env variable if set, else the code default (C20). */
+export function thinkingLevelForTask(
+  config: Pick<Config, ThinkingConfigKey>,
+  task: LlmTask,
+): ThinkingLevel {
+  return (
+    config[`THINKING_LEVEL_${task.toUpperCase() as Uppercase<LlmTask>}`] ??
+    TASK_THINKING_DEFAULTS[task]
+  );
 }

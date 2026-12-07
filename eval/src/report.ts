@@ -155,16 +155,22 @@ const dollars = (cost: Cost) =>
 
 const row = (name: string, value: string) => `${name.padEnd(20)}${value}`;
 
+/** "1,200 in, 300 out + 900 thinking": thinking is billed as output, so it is priced as output. */
+const tokens = (u: Pick<TaskUsage, 'inputTokens' | 'outputTokens' | 'thinkingTokens'>) =>
+  `${count(u.inputTokens)} in, ${count(u.outputTokens)} out + ${count(u.thinkingTokens)} thinking`;
+
 /** One total line, then one line per task. */
 function tokenLines(title: string, usage: TaskUsage[], cost: Cost): string[] {
-  const total = (key: 'inputTokens' | 'outputTokens') =>
-    count(usage.reduce((sum, u) => sum + u[key], 0));
+  const total = (key: 'inputTokens' | 'outputTokens' | 'thinkingTokens') =>
+    usage.reduce((sum, u) => sum + u[key], 0);
+  const totals = {
+    inputTokens: total('inputTokens'),
+    outputTokens: total('outputTokens'),
+    thinkingTokens: total('thinkingTokens'),
+  };
   return [
-    row(title, `${total('inputTokens')} in, ${total('outputTokens')} out, ${dollars(cost)}`),
-    ...usage.map(
-      (u) =>
-        `  ${u.task} (${u.model}): ${count(u.calls)} calls, ${count(u.inputTokens)} in, ${count(u.outputTokens)} out`,
-    ),
+    row(title, `${tokens(totals)}, ${dollars(cost)}`),
+    ...usage.map((u) => `  ${u.task} (${u.model}): ${count(u.calls)} calls, ${tokens(u)}`),
   ];
 }
 
