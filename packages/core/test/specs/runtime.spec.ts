@@ -3,12 +3,12 @@ import { count, eq, isNotNull, isNull } from '@kb/db/orm';
 import { type TestDatabase, resetDatabase, startTestDatabase } from '@kb/db/testing';
 import { afterAll, beforeAll, expect } from 'vitest';
 
-import { LlmNotConfiguredError, answer, kb } from '../../src/index.ts';
+import { type CoreDeps, LlmNotConfiguredError, answer, kb } from '../../src/index.ts';
 import { type BackfillResult, backfill } from '../../src/indexing/index.ts';
 import { enqueueWaitingChanges, pollFeed, submitManualChange } from '../../src/intake/index.ts';
 import { JOBS } from '../../src/queue/index.ts';
 import { searchChunks } from '../../src/retrieval/index.ts';
-import { type TestDeps, createTestDeps, publishVersionFixture } from '../../src/testing/index.ts';
+import { type TestDeps, createTestDeps } from '../../src/testing/index.ts';
 import { csvItemsById, feedFetch } from './support/changelog-feed.ts';
 import { describeSpec, loadSpec } from './support/harness.ts';
 
@@ -25,6 +25,20 @@ afterAll(async () => {
 async function chunkCount(): Promise<number> {
   const [row] = await testDb.db.select({ n: count() }).from(articleChunks);
   return row?.n ?? 0;
+}
+
+/** Noa's manual edit of kb-006, as in the feature file. */
+async function saveLabelEdit(deps: CoreDeps) {
+  const current = await kb.getArticle(deps, 'kb-006');
+  return kb.editArticle(deps, 'kb-006', {
+    baseVersionId: current.currentVersion.id,
+    author: 'Noa',
+    note: undefined,
+    title: current.title,
+    category: current.category,
+    tags: current.tags,
+    bodyMd: current.bodyMd.replace('up to 40 labels', 'up to 50 labels'),
+  });
 }
 
 describeSpec(feature, ({ Background, Scenario, BeforeEachScenario }) => {
@@ -44,8 +58,7 @@ describeSpec(feature, ({ Background, Scenario, BeforeEachScenario }) => {
     });
   });
 
-  // Waiting for B1's kb.listArticles / kb.listArticleVersions: remove `.skip` when they land.
-  Scenario.skip('The library loads the seeded articles', ({ Then, And }) => {
+  Scenario('The library loads the seeded articles', ({ Then, And }) => {
     Then('the library lists 30 articles, each at version 1 from the seed', async () => {
       const library = await kb.listArticles(deps, { page: 1, pageSize: 100 });
       expect(library.total).toBe(30);
@@ -60,21 +73,11 @@ describeSpec(feature, ({ Background, Scenario, BeforeEachScenario }) => {
     });
   });
 
-  // Waiting for B1's kb.editArticle / kb.rollbackArticle: remove `.skip` when they land.
-  Scenario.skip('Editing, history and rollback work without a key', ({ When, And, Then }) => {
+  Scenario('Editing, history and rollback work without a key', ({ When, And, Then }) => {
     When(
       'Noa saves a manual edit to kb-006 changing "up to 40 labels" to "up to 50 labels"',
       async () => {
-        const current = await kb.getArticle(deps, 'kb-006');
-        await kb.editArticle(deps, 'kb-006', {
-          baseVersionId: current.currentVersion.id,
-          author: 'Noa',
-          note: undefined,
-          title: current.title,
-          category: current.category,
-          tags: current.tags,
-          bodyMd: current.bodyMd.replace('up to 40 labels', 'up to 50 labels'),
-        });
+        await saveLabelEdit(deps);
       },
     );
     And('Noa rolls kb-006 back to version 1', async () => {
@@ -103,8 +106,7 @@ describeSpec(feature, ({ Background, Scenario, BeforeEachScenario }) => {
     });
   });
 
-  // Waiting for B2's answer.answerQuestion: remove `.skip` when it lands.
-  Scenario.skip(
+  Scenario(
     'Asking a question says clearly that no model is configured',
     ({ When, Then, And }) => {
       let outcome: Promise<unknown>;
@@ -142,8 +144,8 @@ describeSpec(feature, ({ Background, Scenario, BeforeEachScenario }) => {
     });
     // "Waiting for AI" is the Changes page's label for this status.
     And('both show "Waiting for AI" on the Changes page', async () => {
-      const rows = await testDb.db.select().from(productChanges);
-      expect(rows.map((r) => r.status)).toEqual(['waiting_for_ai', 'waiting_for_ai']);
+      const { items } = await kb.listChanges(deps, {});
+      expect(items.map((c) => c.status)).toEqual(['waiting_for_ai', 'waiting_for_ai']);
     });
     And('no processing job is queued for either', () => {
       expect(deps.queue.jobsNamed(JOBS.processChange)).toEqual([]);
@@ -177,25 +179,14 @@ describeSpec(feature, ({ Background, Scenario, BeforeEachScenario }) => {
     });
   });
 
-  // Waiting for B1's kb.editArticle: remove `.skip` when it lands.
-  Scenario.skip(
+  Scenario(
     'A manual edit is keyword-searchable straight away without a key',
     ({ When, Then, And }) => {
       let versionId = '';
       When(
         'Noa saves a manual edit to kb-006 changing "up to 40 labels" to "up to 50 labels"',
         async () => {
-          const current = await kb.getArticle(deps, 'kb-006');
-          const edited = await kb.editArticle(deps, 'kb-006', {
-            baseVersionId: current.currentVersion.id,
-            author: 'Noa',
-            note: undefined,
-            title: current.title,
-            category: current.category,
-            tags: current.tags,
-            bodyMd: current.bodyMd.replace('up to 40 labels', 'up to 50 labels'),
-          });
-          versionId = edited.currentVersion.id;
+          versionId = (await saveLabelEdit(deps)).currentVersion.id;
         },
       );
       Then('a keyword search for "up to 50 labels" finds kb-006 version 2', async () => {
@@ -220,12 +211,8 @@ describeSpec(feature, ({ Background, Scenario, BeforeEachScenario }) => {
       // The worker runs the backfill at start; without a key it only creates the chunks.
       const initial = await backfill(deps);
       expect(initial).toMatchObject({ chunksCreated: 30, embedded: 0, embeddingSkipped: true });
-      const edit = await publishVersionFixture(deps, {
-        articleId: 'kb-006',
-        replace: [['up to 40 labels', 'up to 50 labels']],
-        author: 'Noa',
-      });
-      expect(edit.versionNo).toBe(2);
+      const edited = await saveLabelEdit(deps);
+      expect(edited.currentVersion.versionNo).toBe(2);
       expect(await chunkCount()).toBe(30);
       const [withEmbedding] = await testDb.db
         .select({ n: count() })

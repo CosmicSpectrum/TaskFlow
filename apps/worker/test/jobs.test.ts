@@ -1,9 +1,14 @@
-import { JOBS, intake } from '@kb/core';
-import { InMemoryJobQueue, createTestDeps } from '@kb/core/testing';
+import { JOBS, changes, intake } from '@kb/core';
+import { InMemoryJobQueue, createFakeModelProvider, createTestDeps } from '@kb/core/testing';
 import { productChanges } from '@kb/db';
 import { type TestDatabase, resetDatabase, startTestDatabase } from '@kb/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  normalizedFor,
+  routedModel,
+  scriptChangeModels,
+} from '../../../packages/core/test/support/change-fixtures.ts';
 import { type JobServices, startJobs } from '../src/jobs.ts';
 
 const PROPOSAL_ID = '6f1c2b4e-0d0a-4c39-9f1e-2a8c7f3b5d10';
@@ -73,19 +78,43 @@ describe('worker jobs', () => {
     });
   });
 
-  it('marks a change failed, with the error, only on the last attempt', async () => {
-    const deps = createTestDeps({ db: testDb.db, queue: new InMemoryJobQueue({ retryLimit: 2 }) });
-    const services = fakeServices();
-    const statusBeforeAttempt: (string | undefined)[] = [];
-    services.processChange.mockImplementation(async () => {
-      statusBeforeAttempt.push((await storedChange())?.status);
-      throw new Error('model down');
+  it('runs a change through the real change graph', async () => {
+    const models = scriptChangeModels({
+      normalized: normalizedFor('CHG-001'),
+      affected: {},
+      plan: [],
     });
-    await startJobs(deps, services);
+    const deps = createTestDeps({ db: testDb.db, models });
+    await startJobs(deps);
     await submit(deps);
     await deps.queue.drain();
 
-    expect(statusBeforeAttempt).toEqual(['received', 'received', 'received']);
+    expect(await storedChange()).toMatchObject({ status: 'no_impact', error: null });
+  });
+
+  it('marks a change failed, with the error, only on the last attempt', async () => {
+    const models = createFakeModelProvider({
+      chat: {
+        normalize: routedModel('normalize', () => {
+          throw new Error('model down');
+        }),
+      },
+    });
+    const queue = new InMemoryJobQueue({ retryLimit: 2 });
+    const deps = createTestDeps({ db: testDb.db, models, queue });
+    const statusBeforeAttempt: (string | undefined)[] = [];
+    await startJobs(deps, {
+      ...fakeServices(),
+      processChange: async (jobDeps, changeId) => {
+        statusBeforeAttempt.push((await storedChange())?.status);
+        return changes.processChange(jobDeps, changeId);
+      },
+    });
+    await submit(deps);
+    await deps.queue.drain();
+
+    // The real graph leaves the change `processing` between attempts.
+    expect(statusBeforeAttempt).toEqual(['received', 'processing', 'processing']);
     expect(await storedChange()).toMatchObject({ status: 'failed', error: 'model down' });
   });
 

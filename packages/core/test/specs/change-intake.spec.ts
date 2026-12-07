@@ -4,6 +4,7 @@ import { type TestDatabase, resetDatabase, startTestDatabase } from '@kb/db/test
 import { afterAll, beforeAll, expect } from 'vitest';
 
 import { releasedItems } from '../../../../apps/changelog-mock/src/feed.ts';
+import { kb } from '../../src/index.ts';
 import { type FeedItem, pollFeed, submitManualChange } from '../../src/intake/index.ts';
 import { JOBS } from '../../src/queue/index.ts';
 import { type TestDeps, createTestDeps } from '../../src/testing/index.ts';
@@ -154,10 +155,9 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline, BeforeEachScenar
         { changeId },
       ]);
     });
-    // The Changes page lists `product_changes`; the list read model itself is B1's `kb.listChanges`.
     And('it appears on the Changes page', async () => {
-      const rows = await testDb.db.select({ id: productChanges.id }).from(productChanges);
-      expect(rows).toEqual([{ id: changeId }]);
+      const { items } = await kb.listChanges(deps, {});
+      expect(items).toMatchObject([{ id: changeId, source: 'manual' }]);
     });
   });
 
