@@ -44,7 +44,6 @@ export const JOB_POLICIES: Record<JobName, JobPolicy> = {
   // No retries: the next scheduled poll is the retry.
   [JOBS.pollFeed]: { policy: 'exclusive', retryLimit: 0, expireInSeconds: 60 },
   [JOBS.processChange]: { ...LLM_JOB, deadLetter: CHANGE_DEAD_LETTER_QUEUE },
-  [JOBS.regenerateProposal]: LLM_JOB,
   [JOBS.extractLesson]: LLM_JOB,
   [JOBS.backfillEmbeddings]: {
     // `short`: one WAITING job, even while one is running. A write that commits during a run must

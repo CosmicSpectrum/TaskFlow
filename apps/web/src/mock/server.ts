@@ -358,40 +358,6 @@ export function createMockFetch({ scenario = null, delayMs, now = Date.now }: Mo
       });
       return toProposal(proposal);
     },
-    regenerateProposal: ({ params }) => {
-      if (!llmConfigured) throw new MockError('LLM_NOT_CONFIGURED', 'No API key is configured.');
-      const old = pendingProposal(params.id!);
-      later(5_000, () => {
-        if (scenario === 'error') {
-          const change = world.changes.find((c) => c.id === old.change.id)!;
-          change.error = 'The model request timed out after 60 s.';
-          change.updatedAt = timestamp();
-          return;
-        }
-        const head = headOf(old.articleId!);
-        const base = {
-          title: head.title,
-          category: head.category,
-          tags: head.tags,
-          bodyMd: head.bodyMd,
-        };
-        old.status = 'superseded';
-        world.proposals.unshift({
-          ...old,
-          id: world.nextId(),
-          status: 'pending',
-          base,
-          proposed: {
-            ...base,
-            bodyMd: old.edits.reduce((text, e) => text.replace(e.find, e.replace), base.bodyMd),
-          },
-          baseVersion: { id: head.id, versionNo: head.versionNo },
-          createdAt: timestamp(),
-          updatedAt: timestamp(),
-        });
-      });
-      return { proposalId: old.id, queued: true };
-    },
 
     ask: ({ body }) => {
       if (!llmConfigured) throw new MockError('LLM_NOT_CONFIGURED', 'No API key is configured.');

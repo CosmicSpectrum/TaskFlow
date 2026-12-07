@@ -2,7 +2,7 @@ import { seedArticles } from '@kb/db';
 import { type TestDatabase, resetDatabase, startTestDatabase } from '@kb/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { JOBS, LlmNotConfiguredError, kb } from '../../src/index.ts';
+import { JOBS, kb } from '../../src/index.ts';
 import { type TestDeps, createTestDeps } from '../../src/testing/index.ts';
 import { insertProposal } from '../support/kb-fixtures.ts';
 
@@ -57,44 +57,6 @@ describe('lesson extraction is queued', () => {
     await kb.acceptProposal(deps, await pendingProposal(), { reviewer: 'Dana', reason: 'good' });
 
     expect(lessonJobs()).toEqual([]);
-  });
-});
-
-describe('requestRegenerate', () => {
-  it('queues one job per proposal, however often it is asked', async () => {
-    const proposalId = await pendingProposal();
-
-    const first = await kb.requestRegenerate(deps, proposalId, { reviewer: 'Dana' });
-    await kb.requestRegenerate(deps, proposalId, { reviewer: 'Noa' });
-
-    expect(first).toEqual({ proposalId, queued: true });
-    expect(deps.queue.jobsNamed(JOBS.regenerateProposal).map((j) => j.payload)).toEqual([
-      { proposalId, requestedBy: 'Dana' },
-    ]);
-    expect((await kb.getProposal(deps, proposalId)).status).toBe('pending');
-  });
-
-  it('refuses unknown and reviewed proposals', async () => {
-    const proposalId = await pendingProposal();
-    await kb.rejectProposal(deps, proposalId, { reviewer: 'Dana', reason: undefined });
-
-    await expect(kb.requestRegenerate(deps, proposalId, { reviewer: 'Dana' })).rejects.toThrow(
-      kb.NotPendingError,
-    );
-    await expect(
-      kb.requestRegenerate(deps, crypto.randomUUID(), { reviewer: 'Dana' }),
-    ).rejects.toThrow(kb.NotFoundError);
-    expect(deps.queue.jobs).toEqual([]);
-  });
-
-  it('needs an LLM key', async () => {
-    const proposalId = await pendingProposal();
-    deps.models.setConfigured(false);
-
-    await expect(kb.requestRegenerate(deps, proposalId, { reviewer: 'Dana' })).rejects.toThrow(
-      LlmNotConfiguredError,
-    );
-    expect(deps.queue.jobs).toEqual([]);
   });
 });
 

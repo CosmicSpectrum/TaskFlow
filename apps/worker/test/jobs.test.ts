@@ -30,9 +30,6 @@ function fakeServices() {
     processChange: vi
       .fn<JobServices['processChange']>()
       .mockResolvedValue({ status: 'no_impact', proposalIds: [], droppedDrafts: [] }),
-    regenerateProposal: vi
-      .fn<JobServices['regenerateProposal']>()
-      .mockResolvedValue({ proposalId: null }),
     extractLesson: vi.fn<JobServices['extractLesson']>().mockResolvedValue({ lessonId: null }),
     backfill: vi.fn<JobServices['backfill']>().mockResolvedValue({
       chunksDeleted: 0,
@@ -61,17 +58,12 @@ describe('worker jobs', () => {
 
     const change = await submit(deps);
     await deps.queue.enqueue(JOBS.pollFeed, {});
-    await deps.queue.enqueue(JOBS.regenerateProposal, {
-      proposalId: PROPOSAL_ID,
-      requestedBy: 'Dana',
-    });
     await deps.queue.enqueue(JOBS.extractLesson, { proposalId: PROPOSAL_ID, kind: 'rejected' });
     await deps.queue.drain();
 
     expect(services.backfill).toHaveBeenCalledOnce();
     expect(services.pollFeed).toHaveBeenCalledOnce();
     expect(services.processChange).toHaveBeenCalledWith(expect.anything(), change.id);
-    expect(services.regenerateProposal).toHaveBeenCalledWith(expect.anything(), PROPOSAL_ID);
     expect(services.extractLesson).toHaveBeenCalledWith(expect.anything(), {
       proposalId: PROPOSAL_ID,
       kind: 'rejected',

@@ -84,49 +84,6 @@ export async function saveChangeProposals(
   });
 }
 
-/**
- * Regenerate (C4): in one transaction, supersede the old proposal and save its replacement for the
- * same change and article (in that order: at most one pending proposal per change + article). Returns
- * null, saving nothing, when the old proposal is no longer pending. Like `saveChangeProposals`, the new
- * proposal is saved as `superseded` when a correction of its change has already arrived.
- */
-export async function saveRegeneratedProposal(
-  deps: CoreDeps,
-  input: { oldProposalId: string; changeId: string; draft: DraftedProposal; lessonIds: string[] },
-): Promise<string | null> {
-  return deps.db.transaction(async (tx) => {
-    // Same lock order as saveChangeProposals (change, then proposals), so a correction saving at the
-    // same time is either fully before this (the old proposal is no longer pending) or fully after.
-    await lockChangeRow(tx, input.changeId);
-    const [old] = await tx
-      .select({ status: proposals.status })
-      .from(proposals)
-      .where(eq(proposals.id, input.oldProposalId))
-      .for('update');
-    if (old?.status !== 'pending') return null;
-    await tx
-      .update(proposals)
-      .set({ status: 'superseded' })
-      .where(eq(proposals.id, input.oldProposalId));
-    return insertProposalWithLessons(tx, {
-      changeId: input.changeId,
-      draft: input.draft,
-      status: (await isChangeCorrected(tx, input.changeId)) ? 'superseded' : 'pending',
-      trace: input.draft.trace,
-      lessonIds: input.lessonIds,
-    });
-  });
-}
-
-/** Records why a regenerated draft could not be saved (C3), keeping the change's status. */
-export async function recordChangeError(
-  db: DbExecutor,
-  changeId: string,
-  error: string,
-): Promise<void> {
-  await db.update(productChanges).set({ error }).where(eq(productChanges.id, changeId));
-}
-
 async function lockChangeRow(tx: DbExecutor, changeId: string): Promise<void> {
   await tx
     .select({ id: productChanges.id })

@@ -30,8 +30,6 @@ import {
   ListProposalsQuerySchema,
   ProposalListResponseSchema,
   ProposalSchema,
-  RegenerateProposalRequestSchema,
-  RegenerateProposalResponseSchema,
   RejectProposalRequestSchema,
 } from './proposals.ts';
 import { HealthResponseSchema, SystemStatusSchema } from './status.ts';
@@ -205,16 +203,6 @@ export const API_ROUTES = {
     successStatus: 200,
     response: ProposalSchema,
     errors: ['NOT_FOUND', 'NOT_PENDING'],
-  }),
-  regenerateProposal: route({
-    method: 'POST',
-    path: '/api/proposals/:id/regenerate',
-    summary: 'Queue a re-draft against the latest version; the old proposal becomes superseded.',
-    params: UuidParamsSchema,
-    body: RegenerateProposalRequestSchema,
-    successStatus: 202,
-    response: RegenerateProposalResponseSchema,
-    errors: ['NOT_FOUND', 'NOT_PENDING', 'LLM_NOT_CONFIGURED'],
   }),
 
   // --- Answering ----------------------------------------------------------------

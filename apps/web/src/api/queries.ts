@@ -11,7 +11,7 @@ import {
 import { ApiError, apiRequest } from './client.ts';
 
 /** Polling only (C13): no websockets or server-sent events. */
-export const POLL_MS = { changes: 5_000, proposals: 10_000, status: 10_000, regeneration: 3_000 };
+export const POLL_MS = { changes: 5_000, proposals: 10_000, status: 10_000 };
 
 /** Hierarchical keys, so a mutation can invalidate a whole family by its first element. */
 export const keys = {
@@ -107,12 +107,12 @@ export function useProposals(scope: 'all' | 'pending') {
   });
 }
 
-export function useProposal(id: string | undefined, { fastPoll = false } = {}) {
+export function useProposal(id: string | undefined) {
   return useQuery({
     queryKey: keys.proposal(id ?? ''),
     queryFn: () => apiRequest('getProposal', { params: { id: id! } }),
     enabled: id !== undefined,
-    refetchInterval: fastPoll ? POLL_MS.regeneration : POLL_MS.proposals,
+    refetchInterval: POLL_MS.proposals,
   });
 }
 
@@ -198,14 +198,6 @@ export function useRejectProposal(id: string) {
   return useApiMutation(
     (body: RouteBodyInput<'rejectProposal'>) =>
       apiRequest('rejectProposal', { params: { id }, body }),
-    STALE_AFTER.review,
-  );
-}
-
-export function useRegenerateProposal() {
-  return useApiMutation(
-    ({ id, reviewer }: { id: string; reviewer: string }) =>
-      apiRequest('regenerateProposal', { params: { id }, body: { reviewer } }),
     STALE_AFTER.review,
   );
 }

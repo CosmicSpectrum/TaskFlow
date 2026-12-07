@@ -48,7 +48,6 @@ export const handlers: Handlers = {
   getProposal: (deps, { params }) => kb.getProposal(deps, params.id),
   acceptProposal: (deps, { params, body }) => kb.acceptProposal(deps, params.id, body),
   rejectProposal: (deps, { params, body }) => kb.rejectProposal(deps, params.id, body),
-  regenerateProposal: (deps, { params, body }) => kb.requestRegenerate(deps, params.id, body),
 
   // Answering
   ask: (deps, { body }) => answer.answerQuestion(deps, body),

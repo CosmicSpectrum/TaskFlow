@@ -473,9 +473,6 @@ await expectFound('Automation Run History', 'kb-031', 1);
     });
   });
 
-  // "Regenerating replaces an outdated proposal with a new one" waits for B4's
-  // changes.regenerateProposal; requestRegenerate itself is covered in integration/kb-review.test.ts.
-
   Scenario(
     'An accepted proposal goes live even when embedding fails',
     ({ Given, When, Then, And }) => {

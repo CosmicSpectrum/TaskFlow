@@ -10,7 +10,6 @@ const MAX_ERROR_CHARS = 1000;
 export interface JobServices {
   pollFeed: typeof intake.pollFeed;
   processChange: typeof changes.processChange;
-  regenerateProposal: typeof changes.regenerateProposal;
   extractLesson: typeof lessons.extractLesson;
   backfill: typeof indexing.backfill;
 }
@@ -18,7 +17,6 @@ export interface JobServices {
 const coreServices: JobServices = {
   pollFeed: intake.pollFeed,
   processChange: changes.processChange,
-  regenerateProposal: changes.regenerateProposal,
   extractLesson: lessons.extractLesson,
   backfill: indexing.backfill,
 };
@@ -58,7 +56,7 @@ async function registerHandlers(deps: CoreDeps, services: JobServices): Promise<
   // Without a key the AI jobs are not consumed: they wait for a restart with one.
   if (!deps.models.configured) return;
 
-  // One limit shared by the three AI jobs (C16): WORKER_CONCURRENCY is the worker's total, so it
+  // One limit shared by the two AI jobs (C16): WORKER_CONCURRENCY is the worker's total, so it
   // also bounds the load on the model provider. A job fetched beyond it waits here.
   const llmSlot = pLimit(deps.config.WORKER_CONCURRENCY);
 
@@ -83,12 +81,6 @@ async function registerHandlers(deps: CoreDeps, services: JobServices): Promise<
         }
         throw error;
       }
-    }),
-  );
-  await deps.queue.work(JOBS.regenerateProposal, ({ proposalId, requestedBy }, { jobId }) =>
-    llmSlot(async () => {
-      const logger = deps.logger.child({ proposalId, jobId, requestedBy });
-      await services.regenerateProposal({ ...deps, logger }, proposalId);
     }),
   );
   await deps.queue.work(JOBS.extractLesson, (payload, { jobId }) =>

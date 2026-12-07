@@ -176,14 +176,6 @@ const CASES: Record<RouteName, RouteCase> = {
     result: proposal,
     invalid: { payload: { reviewer: '' }, path: 'body.reviewer' },
   },
-  regenerateProposal: {
-    url: `/api/proposals/${UUID}/regenerate`,
-    payload: { reviewer: 'Dana' },
-    core: () => kb.requestRegenerate,
-    args: [UUID, { reviewer: 'Dana' }],
-    result: { proposalId: UUID, queued: true },
-    invalid: { payload: {}, path: 'body.reviewer' },
-  },
   ask: {
     url: '/api/ask',
     payload: { question: 'Can guests edit boards?' },

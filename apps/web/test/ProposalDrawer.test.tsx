@@ -1,5 +1,5 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { Route, Routes, useLocation, useParams } from 'react-router';
+import { fireEvent, screen } from '@testing-library/react';
+import { Route, Routes, useParams } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiRequest, setTransport } from '../src/api/client.ts';
@@ -15,13 +15,11 @@ const ARCHIVE = uuid(5, 6);
 const ACCEPTED = uuid(5, 7);
 const REJECTED = uuid(5, 8);
 
-let clock = 0;
 let sent: { url: string; body: string }[] = [];
 
 beforeEach(() => {
-  clock = Date.now();
   sent = [];
-  const mock = createMockFetch({ delayMs: 0, now: () => clock });
+  const mock = createMockFetch({ delayMs: 0 });
   setTransport((url, init) => {
     if (init.method === 'POST') sent.push({ url, body: init.body as string });
     return mock(url, init);
@@ -30,8 +28,7 @@ beforeEach(() => {
 
 function Routed() {
   const { id = '' } = useParams();
-  const state = useLocation().state as { notice?: string } | null;
-  return <ProposalDrawer id={id} onClose={() => {}} notice={state?.notice ?? null} />;
+  return <ProposalDrawer id={id} onClose={() => {}} />;
 }
 
 const open = (id: string) =>
@@ -56,13 +53,16 @@ describe('proposal drawer states', () => {
     expect(rejectButton().disabled).toBe(false);
   });
 
-  it('outdated: warns, blocks accepting and offers to regenerate', async () => {
+  it('outdated: warns, blocks accepting and offers to reject and edit manually', async () => {
     open(OUTDATED);
     await screen.findByText('This article changed after the proposal was drafted');
     expect(acceptButton().disabled).toBe(true);
     expect(button(/edit & accept/i).disabled).toBe(true);
     expect(rejectButton().disabled).toBe(false);
-    expect(button(/regenerate against latest/i).disabled).toBe(false);
+    expect(screen.getByText('Reject it, then edit the article manually if needed')).toBeDefined();
+    expect(screen.getByRole('link', { name: /edit the article/i }).getAttribute('href')).toBe(
+      '/articles/kb-026/edit',
+    );
   });
 
   it('superseded: names the correction and disables every action', async () => {
@@ -155,20 +155,5 @@ describe('proposal drawer actions', () => {
     await screen.findByText('Your edited text wasn’t published');
     fireEvent.click(button(/copy my text/i));
     expect(writeText).toHaveBeenCalledWith('My own wording.');
-  });
-
-  it('regenerates an outdated proposal and moves to the new draft', async () => {
-    const { client } = open(OUTDATED);
-    await screen.findByText('This article changed after the proposal was drafted');
-    fireEvent.click(button(/regenerate against latest/i));
-    await screen.findByText('Regenerating against the latest version…');
-    expect(acceptButton().disabled).toBe(true);
-
-    clock += 10_000; // the mock "worker" finishes; the next poll sees it
-    await act(() => client.refetchQueries());
-
-    await screen.findByText('Regenerated against the latest version.');
-    await waitFor(() => expect(acceptButton().disabled).toBe(false));
-    expect(screen.queryByText('This article changed after the proposal was drafted')).toBeNull();
   });
 });

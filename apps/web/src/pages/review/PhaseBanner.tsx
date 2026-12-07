@@ -1,12 +1,11 @@
 import {
   ArrowRightOutlined,
+  EditOutlined,
   LinkOutlined,
-  LoadingOutlined,
   MinusCircleFilled,
-  ReloadOutlined,
 } from '@ant-design/icons';
 import type { ArticleDetail, ProductChange, Proposal } from '@kb/shared';
-import { Alert, Button, Skeleton } from 'antd';
+import { Alert, Skeleton } from 'antd';
 import { Link } from 'react-router';
 
 import { DiffView } from '../../components/DiffView.tsx';
@@ -21,12 +20,9 @@ interface PhaseBannerProps {
   /** The article as it is now (loaded for outdated proposals). */
   article: ArticleDetail | undefined;
   correction: ProductChange | undefined;
-  replacement: Proposal | undefined;
-  canRegenerate: boolean;
-  onRegenerate: () => void;
 }
 
-function Outdated({ proposal, article, canRegenerate, onRegenerate }: PhaseBannerProps) {
+function Outdated({ proposal, article }: PhaseBannerProps) {
   return (
     <Alert
       showIcon
@@ -38,7 +34,8 @@ function Outdated({ proposal, article, canRegenerate, onRegenerate }: PhaseBanne
             {article
               ? `${article.author} saved v${article.currentVersion.versionNo} on ${formatDateTime(article.updatedAt)}${article.note ? ` · ${article.note}` : ''}.`
               : 'A newer version was saved.'}{' '}
-            Accept is disabled until the proposal is regenerated.
+            This proposal can no longer be accepted. Reject it, then edit the article manually if it
+            still needs this change.
           </p>
           {!article && <Skeleton active paragraph={{ rows: 2 }} />}
           {article && proposal.base && (
@@ -50,36 +47,28 @@ function Outdated({ proposal, article, canRegenerate, onRegenerate }: PhaseBanne
         </>
       }
       action={
-        <Button
-          type="primary"
-          icon={<ReloadOutlined />}
-          disabled={!canRegenerate}
-          onClick={onRegenerate}
-        >
-          Regenerate against latest
-        </Button>
+        proposal.article && (
+          <Link to={`/articles/${proposal.article.id}/edit`}>
+            <EditOutlined /> Edit the article
+          </Link>
+        )
       }
     />
   );
 }
 
-function Superseded({ correction, replacement }: PhaseBannerProps) {
-  const next = replacement
-    ? { to: `/review/${replacement.id}`, label: 'View the newer proposal' }
-    : correction && { to: `/review?change=${correction.id}`, label: 'View new proposals' };
+function Superseded({ correction }: PhaseBannerProps) {
+  const next = correction && {
+    to: `/review?change=${correction.id}`,
+    label: 'View new proposals',
+  };
   return (
     <Alert
       showIcon
       type="info"
       className="kb-muted-alert"
       icon={<MinusCircleFilled />}
-      title={
-        correction
-          ? `Superseded by ${changeCode(correction)} (a correction)`
-          : replacement
-            ? 'Superseded by a newer draft'
-            : 'Superseded'
-      }
+      title={correction ? `Superseded by ${changeCode(correction)} (a correction)` : 'Superseded'}
       description={
         correction?.title ?? 'This proposal is no longer up to date, so its actions are disabled.'
       }
@@ -142,16 +131,6 @@ export function PhaseBanner(props: PhaseBannerProps) {
       return null;
     case 'outdated':
       return <Outdated {...props} />;
-    case 'regenerating':
-      return (
-        <Alert
-          type="info"
-          showIcon
-          icon={<LoadingOutlined />}
-          title="Regenerating against the latest version…"
-          description="The agent is redrafting. This view switches to the new proposal when it’s ready."
-        />
-      );
     case 'superseded':
       return <Superseded {...props} />;
     case 'accepted':

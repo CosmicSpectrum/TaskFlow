@@ -53,8 +53,7 @@ content type) with that code. Clients should branch on `error.code`, not assume 
 
 - Rate limits are per client IP, per minute, in memory, in three budgets:
   - `POST /api/ask`: `RATE_LIMIT_ASK_PER_MIN`
-  - `POST /api/changes` and `POST /api/proposals/:id/regenerate`, **together** (both queue LLM work,
-    C16): `RATE_LIMIT_CHANGES_PER_MIN`
+  - `POST /api/changes` (queues LLM work, C16): `RATE_LIMIT_CHANGES_PER_MIN`
   - everything else: `RATE_LIMIT_DEFAULT_PER_MIN`
 - The client IP comes from `X-Forwarded-For`, trusting `TRUST_PROXY_HOPS` proxies.
 - CORS allows `WEB_ORIGIN` only.

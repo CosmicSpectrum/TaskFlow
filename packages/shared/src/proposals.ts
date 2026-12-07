@@ -127,19 +127,3 @@ export const RejectProposalRequestSchema = z.object({
   reason: optionalText(LIMITS.reasonMaxChars),
 });
 export type RejectProposalRequest = z.infer<typeof RejectProposalRequestSchema>;
-
-/**
- * POST /api/proposals/:id/regenerate — re-draft against the article's latest version (C4).
- * Runs in the worker; the old proposal becomes `superseded` when the new one is saved.
- */
-export const RegenerateProposalRequestSchema = z.object({
-  reviewer: PersonNameSchema,
-});
-export type RegenerateProposalRequest = z.infer<typeof RegenerateProposalRequestSchema>;
-
-/** 202 response of regenerate: the job was queued. */
-export const RegenerateProposalResponseSchema = z.object({
-  proposalId: UuidSchema,
-  queued: z.literal(true),
-});
-export type RegenerateProposalResponse = z.infer<typeof RegenerateProposalResponseSchema>;

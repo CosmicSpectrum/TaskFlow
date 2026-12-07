@@ -25,9 +25,4 @@ export {
 export { getChange, listChanges } from './changes.ts';
 export { getLessons } from './lessons.ts';
 export { getProposal, listProposals } from './proposals.ts';
-export {
-  acceptProposal,
-  markSupersededForChange,
-  rejectProposal,
-  requestRegenerate,
-} from './review.ts';
+export { acceptProposal, markSupersededForChange, rejectProposal } from './review.ts';

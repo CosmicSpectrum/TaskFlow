@@ -11,7 +11,6 @@ import { AskPage } from './pages/AskPage.tsx';
 import { ChangesPage } from './pages/ChangesPage.tsx';
 import { GapsPage } from './pages/GapsPage.tsx';
 import { LibraryPage } from './pages/LibraryPage.tsx';
-import { RegenerationProvider } from './pages/review/regeneration.tsx';
 import { ReviewPage } from './pages/review/ReviewPage.tsx';
 import { theme } from './theme.ts';
 
@@ -55,9 +54,7 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <PreferencesProvider>
-        <RegenerationProvider>
-          <Themed />
-        </RegenerationProvider>
+        <Themed />
       </PreferencesProvider>
     </QueryClientProvider>
   );
