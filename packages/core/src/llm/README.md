@@ -40,6 +40,12 @@ Every LLM call belongs to one **task**; the task picks the model and its optiona
     and gives up on such 429s.
   - `isRetryableLlmError` exposes the same classification to jobs (e.g. the embedding backfill
     fails its job for a retry only when retrying can help).
+- **Structured output:** `withStructuredOutput(zodSchema)` becomes Gemini's `responseSchema`, an
+  OpenAPI subset that rejects JSON-Schema type lists and unions. So model-facing schemas never use
+  `.nullable()`, unions, literals or tuples: "none" is `""` (or a named enum value such as `"none"`),
+  mapped back to `null` right after the call (`structured-output.ts`). Every schema is listed in
+  `MODEL_OUTPUT_SCHEMAS` (`@kb/core/testing`) and checked against Gemini, after LangChain's own
+  conversion, by `test/unit/gemini-response-schemas.test.ts` (eval's judge in `eval/test/judge.test.ts`).
 - **Token usage:** run model calls inside a `TraceRecorder` step and pass `step.config` to `invoke`; a
   callback sums `usage_metadata` (works through `withStructuredOutput`).
 - **Token estimates** (`estimateTokens`, ~4 chars per token) are for budgets only (chunk cap, history

@@ -1,7 +1,21 @@
-import { createFakeModelProvider } from '@kb/core/testing';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  createFakeModelProvider,
+  geminiProblemsOf,
+  structuredOutputSchemaNames,
+} from '@kb/core/testing';
 import { describe, expect, it } from 'vitest';
 
-import { type JudgeOutput, type JudgeRequest, createJudge, judgeFailures } from '../src/judge.ts';
+import {
+  type JudgeOutput,
+  type JudgeRequest,
+  JudgeOutputSchema,
+  createJudge,
+  judgeFailures,
+} from '../src/judge.ts';
 import { answer, declined, expectation } from './helpers.ts';
 
 const SENTENCE = 'The Standard plan includes 250 actions per month [1].';
@@ -133,5 +147,20 @@ describe('judge', () => {
   it('errors on output that does not match the schema', async () => {
     const { judge } = judgeWith({ facts: 'all good' });
     await expect(judge(request())).rejects.toThrow();
+  });
+});
+
+// Core's schemas are checked in core (test/unit/gemini-response-schemas.test.ts); this is eval's one.
+describe('judge response schema', () => {
+  it('is accepted by Gemini', async () => {
+    expect(await geminiProblemsOf(JudgeOutputSchema)).toEqual([]);
+  });
+
+  it('is the only schema eval passes to withStructuredOutput', () => {
+    const src = fileURLToPath(new URL('../src/', import.meta.url));
+    const names = readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.ts'))
+      .flatMap((file) => structuredOutputSchemaNames(readFileSync(join(src, file), 'utf8')));
+    expect(new Set(names)).toEqual(new Set(['JudgeOutputSchema']));
   });
 });
