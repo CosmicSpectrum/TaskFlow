@@ -6,7 +6,8 @@ import { afterAll, beforeAll, expect } from 'vitest';
 import { ZodError } from 'zod';
 
 import { answerQuestion, getConversation, listGaps, quoteAppearsIn } from '../../src/answer/index.ts';
-import { type TestDeps, createTestDeps, publishVersionFixture } from '../../src/testing/index.ts';
+import { kb } from '../../src/index.ts';
+import { type TestDeps, createTestDeps } from '../../src/testing/index.ts';
 import {
   answerSourceOrder,
   draft,
@@ -17,6 +18,7 @@ import {
   promptsOf,
   supported,
 } from '../support/answer-scripts.ts';
+import { currentVersion } from '../support/kb-fixtures.ts';
 import { describeSpec, loadSpec } from './support/harness.ts';
 
 const feature = await loadSpec('answering');
@@ -26,7 +28,7 @@ const feature = await loadSpec('answering');
  * (see specs/README.md, "Running the specs").
  *
  * Owners: B2 (answer graph, gaps, quote check, citations).
- * "A citation is marked when its article has moved on" uses publishVersionFixture until B1 lands.
+ * "A citation is marked when its article has moved on" publishes version 2 with B1's `kb.editArticle`.
  */
 
 let testDb: TestDatabase;
@@ -365,11 +367,17 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline }) => {
       expect(response.citations[0]).toMatchObject({ versionNo: 1, updatedSince: false });
     });
     When('kb-024 gets version 2', async () => {
-      const v2 = await publishVersionFixture(deps, {
-        articleId: 'kb-024',
-        replace: [['250 actions per month', '1,500 actions per month']],
+      const v1 = await currentVersion(testDb.db, 'kb-024');
+      const edited = await kb.editArticle(deps, 'kb-024', {
+        baseVersionId: v1.id,
+        author: 'spec',
+        note: undefined,
+        title: v1.title,
+        category: v1.category,
+        tags: v1.tags,
+        bodyMd: v1.bodyMd.replace('250 actions per month', '1,500 actions per month'),
       });
-      expect(v2.versionNo).toBe(2);
+      expect(edited.currentVersion.versionNo).toBe(2);
     });
     Then('that citation is marked "article updated since this answer"', async () => {
       const conversation = await getConversation(deps, response.conversationId);
