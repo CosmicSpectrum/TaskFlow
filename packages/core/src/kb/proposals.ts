@@ -20,7 +20,7 @@ type ProposalWithRelations = Omit<ProposalRow, 'trace'> & {
   appliedLessons: { lesson: ReviewLessonRow }[];
 };
 
-const RELATIONS = {
+const PROPOSAL_RELATIONS = {
   change: true,
   article: { with: { currentVersion: true } },
   baseVersion: true,
@@ -82,7 +82,7 @@ export async function listProposals(
       type ? eq(proposals.type, type) : undefined,
     ),
     orderBy: [desc(proposals.createdAt), desc(proposals.id)],
-    with: RELATIONS,
+    with: PROPOSAL_RELATIONS,
   });
   return { items: rows.map(toProposal) };
 }
@@ -91,7 +91,7 @@ export async function listProposals(
 export async function getProposal(deps: CoreDeps, proposalId: string): Promise<Proposal> {
   const row = await deps.db.query.proposals.findFirst({
     where: eq(proposals.id, proposalId),
-    with: RELATIONS,
+    with: PROPOSAL_RELATIONS,
   });
   if (!row) throw new NotFoundError('proposal', proposalId);
   return { ...toProposal(row), trace: row.trace ?? [] };

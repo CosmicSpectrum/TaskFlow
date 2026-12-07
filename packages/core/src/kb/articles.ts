@@ -33,7 +33,7 @@ import {
 // --- Read models ---------------------------------------------------------------------------------
 
 /** Every article joined with its current version and its number of pending proposals (C12). */
-function selectArticles(db: CoreDeps['db']) {
+function selectArticlesWithCurrentVersion(db: CoreDeps['db']) {
   const pending = db
     .select({ articleId: proposals.articleId, total: count().as('total') })
     .from(proposals)
@@ -53,7 +53,7 @@ function selectArticles(db: CoreDeps['db']) {
     .$dynamic();
 }
 
-function toSummary(row: {
+function toArticleSummary(row: {
   article: ArticleRow;
   version: ArticleVersionRow;
   pendingProposals: number;
@@ -77,7 +77,7 @@ function toSummary(row: {
  * Full-text match on a version's title + body. It reads the versions table, not the chunks, because
  * archived articles have no chunks and must still be findable in the library.
  */
-function matchesKeywords(q: string) {
+function titleAndBodyMatch(q: string) {
   return sql`to_tsvector('english', ${articleVersions.title} || ' ' || ${articleVersions.bodyMd})
     @@ websearch_to_tsquery('english', ${q})`;
 }
@@ -93,7 +93,7 @@ export async function listArticles(
 ): Promise<ArticleListResponse> {
   const { q, category, status, page, pageSize } = query;
   const where = and(
-    q ? matchesKeywords(q) : undefined,
+    q ? titleAndBodyMatch(q) : undefined,
     category ? eq(articleVersions.category, category) : undefined,
     status ? eq(articleVersions.status, status) : undefined,
   );
@@ -103,25 +103,25 @@ export async function listArticles(
     .from(articles)
     .innerJoin(articleVersions, eq(articleVersions.id, articles.currentVersionId))
     .where(where);
-  const rows = await selectArticles(deps.db)
+  const rows = await selectArticlesWithCurrentVersion(deps.db)
     .where(where)
     // Length first, so that kb-1000 comes after kb-999.
     .orderBy(sql`length(${articles.id})`, asc(articles.id))
     .limit(pageSize)
     .offset((page - 1) * pageSize);
 
-  return { items: rows.map(toSummary), total: matching?.total ?? 0, page, pageSize };
+  return { items: rows.map(toArticleSummary), total: matching?.total ?? 0, page, pageSize };
 }
 
 /** GET /api/articles/:id. */
 export async function getArticle(deps: CoreDeps, articleId: string): Promise<ArticleDetail> {
-  const [row] = await selectArticles(deps.db).where(eq(articles.id, articleId));
+  const [row] = await selectArticlesWithCurrentVersion(deps.db).where(eq(articles.id, articleId));
   if (!row) throw new NotFoundError('article', articleId);
   const { bodyMd, source, author, note } = row.version;
-  return { ...toSummary(row), bodyMd, source, author, note };
+  return { ...toArticleSummary(row), bodyMd, source, author, note };
 }
 
-function toVersion(row: ArticleVersionRow): ArticleVersion {
+function toArticleVersion(row: ArticleVersionRow): ArticleVersion {
   return { ...row, createdAt: row.createdAt.toISOString() };
 }
 
@@ -140,13 +140,13 @@ export async function listArticleVersions(
 
   return {
     items: rows.map((row) => {
-      const { bodyMd: _bodyMd, ...summary } = toVersion(row);
+      const { bodyMd: _bodyMd, ...summary } = toArticleVersion(row);
       return summary;
     }),
   };
 }
 
-async function findVersion(
+async function loadArticleVersionRow(
   db: DbExecutor,
   articleId: string,
   versionId: string,
@@ -165,29 +165,29 @@ export async function getArticleVersion(
   articleId: string,
   versionId: string,
 ): Promise<ArticleVersion> {
-  return toVersion(await findVersion(deps.db, articleId, versionId));
+  return toArticleVersion(await loadArticleVersionRow(deps.db, articleId, versionId));
 }
 
 // --- Manual writes -------------------------------------------------------------------------------
 
-/** What a manual write decides; `writeArticle` adds the article id and version number. */
-type NextVersion = Omit<VersionToPublish, 'articleId' | 'versionNo'>;
+/** What a manual write decides; `writeManualVersion` adds the article id and version number. */
+type ManualVersionFields = Omit<VersionToPublish, 'articleId' | 'versionNo'>;
 
 /**
  * One manual write of an existing article, following the write recipe (docs/data-model.md): lock and
  * check the base version, build the new version from it, publish. Returns the updated article.
  */
-async function writeArticle(
+async function writeManualVersion(
   deps: CoreDeps,
   articleId: string,
   baseVersionId: string,
-  nextVersion: (current: ArticleVersionRow) => NextVersion,
+  buildVersionFields: (current: ArticleVersionRow) => ManualVersionFields,
 ): Promise<ArticleDetail> {
   try {
     const published = await deps.db.transaction(async (tx) => {
       const versionNo = await lockArticleForWrite(tx, articleId, baseVersionId);
-      const current = await findVersion(tx, articleId, baseVersionId);
-      const version = nextVersion(current);
+      const current = await loadArticleVersionRow(tx, articleId, baseVersionId);
+      const version = buildVersionFields(current);
       await publishVersion(deps, tx, { ...version, articleId, versionNo });
       return { versionNo, source: version.source };
     });
@@ -207,7 +207,7 @@ export function editArticle(
   articleId: string,
   request: UpdateArticleRequest,
 ): Promise<ArticleDetail> {
-  return writeArticle(deps, articleId, request.baseVersionId, (current) => ({
+  return writeManualVersion(deps, articleId, request.baseVersionId, (current) => ({
     ...articleContentFrom(current),
     title: request.title,
     category: request.category,
@@ -228,7 +228,7 @@ export function archiveArticle(
   articleId: string,
   request: ArchiveArticleRequest,
 ): Promise<ArticleDetail> {
-  return writeArticle(deps, articleId, request.baseVersionId, (current) => ({
+  return writeManualVersion(deps, articleId, request.baseVersionId, (current) => ({
     ...articleContentFrom(current),
     status: 'archived',
     source: 'manual',
@@ -247,8 +247,8 @@ export async function rollbackArticle(
   request: RollbackArticleRequest,
 ): Promise<ArticleDetail> {
   // Versions are append-only, so the one to copy can be read before the transaction.
-  const target = await findVersion(deps.db, articleId, request.toVersionId);
-  return writeArticle(deps, articleId, request.baseVersionId, () => ({
+  const target = await loadArticleVersionRow(deps.db, articleId, request.toVersionId);
+  return writeManualVersion(deps, articleId, request.baseVersionId, () => ({
     ...articleContentFrom(target),
     source: 'rollback',
     rolledBackFromVersionId: target.id,

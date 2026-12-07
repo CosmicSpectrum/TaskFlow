@@ -38,7 +38,7 @@ export async function lockArticleForWrite(
     .for('no key update');
   if (!article?.currentVersionId) throw new NotFoundError('article', articleId);
 
-  const current = await versionRef(tx, article.currentVersionId);
+  const current = await loadVersionRef(tx, article.currentVersionId);
   if (current.id !== baseVersionId) {
     throw new OutdatedError(articleId, {
       baseVersionId,
@@ -106,7 +106,7 @@ export async function toOutdatedOnVersionConflict(
     .from(articles)
     .where(eq(articles.id, articleId));
   if (!article?.currentVersionId) return error;
-  const current = await versionRef(db, article.currentVersionId);
+  const current = await loadVersionRef(db, article.currentVersionId);
   return new OutdatedError(articleId, {
     baseVersionId,
     currentVersionId: current.id,
@@ -114,7 +114,7 @@ export async function toOutdatedOnVersionConflict(
   });
 }
 
-async function versionRef(db: DbExecutor, versionId: string) {
+async function loadVersionRef(db: DbExecutor, versionId: string) {
   const [version] = await db
     .select({ id: articleVersions.id, versionNo: articleVersions.versionNo })
     .from(articleVersions)

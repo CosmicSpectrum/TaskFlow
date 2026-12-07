@@ -17,7 +17,7 @@ type ChangeWithRelations = ProductChangeRow & {
   proposals: { status: ProposalStatus }[];
 };
 
-function findChanges(db: CoreDeps['db'], where: SQL | undefined) {
+function findProductChanges(db: CoreDeps['db'], where: SQL | undefined) {
   return db.query.productChanges.findMany({
     where,
     orderBy: [desc(productChanges.publishedAt), desc(productChanges.createdAt)],
@@ -25,13 +25,13 @@ function findChanges(db: CoreDeps['db'], where: SQL | undefined) {
   });
 }
 
-function countByStatus(items: { status: ProposalStatus }[]): ProposalCounts {
+function countProposalsByStatus(items: { status: ProposalStatus }[]): ProposalCounts {
   const counts: ProposalCounts = { pending: 0, accepted: 0, rejected: 0, superseded: 0 };
   for (const { status } of items) counts[status] += 1;
   return counts;
 }
 
-function toChange(row: ChangeWithRelations): ProductChange {
+function toProductChange(row: ChangeWithRelations): ProductChange {
   const { supersedes } = row;
   return {
     id: row.id,
@@ -48,7 +48,7 @@ function toChange(row: ChangeWithRelations): ProductChange {
     supersedes: supersedes
       ? { id: supersedes.id, externalId: supersedes.externalId, title: supersedes.title }
       : null,
-    proposalCounts: countByStatus(row.proposals),
+    proposalCounts: countProposalsByStatus(row.proposals),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -59,16 +59,16 @@ export async function listChanges(
   deps: CoreDeps,
   query: ListChangesQuery,
 ): Promise<ChangeListResponse> {
-  const rows = await findChanges(
+  const rows = await findProductChanges(
     deps.db,
     query.status ? eq(productChanges.status, query.status) : undefined,
   );
-  return { items: rows.map(toChange) };
+  return { items: rows.map(toProductChange) };
 }
 
 /** GET /api/changes/:id. */
 export async function getChange(deps: CoreDeps, changeId: string): Promise<ProductChange> {
-  const [row] = await findChanges(deps.db, eq(productChanges.id, changeId));
+  const [row] = await findProductChanges(deps.db, eq(productChanges.id, changeId));
   if (!row) throw new NotFoundError('change', changeId);
-  return toChange(row);
+  return toProductChange(row);
 }

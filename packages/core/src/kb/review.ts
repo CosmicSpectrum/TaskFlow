@@ -29,7 +29,7 @@ import {
   toOutdatedOnVersionConflict,
 } from './versioning.ts';
 
-function assertPending(
+function assertPendingProposal(
   proposal: ProposalRow | undefined,
   proposalId: string,
 ): asserts proposal is ProposalRow {
@@ -44,12 +44,12 @@ async function lockPendingProposal(tx: DbTransaction, proposalId: string): Promi
     .from(proposals)
     .where(eq(proposals.id, proposalId))
     .for('update');
-  assertPending(proposal, proposalId);
+  assertPendingProposal(proposal, proposalId);
   return proposal;
 }
 
 /** The article and version an `update` / `archive` proposal was drafted against. */
-function targetOf(proposal: ProposalRow) {
+function targetIdsFromProposal(proposal: ProposalRow) {
   const { articleId, baseVersionId } = proposal;
   if (!articleId || !baseVersionId) {
     throw new Error(`${proposal.type} proposal ${proposal.id} has no target article or version`);
@@ -58,14 +58,14 @@ function targetOf(proposal: ProposalRow) {
 }
 
 /** What gets published: the reviewer's wording, or `proposed` as stored (edits are not re-applied). */
-function contentToPublish(proposal: ProposalRow, request: AcceptProposalRequest) {
+function articleContentToPublish(proposal: ProposalRow, request: AcceptProposalRequest) {
   const content = request.edited ?? proposal.proposed;
   if (!content) throw new Error(`${proposal.type} proposal ${proposal.id} has no proposed content`);
   return content;
 }
 
-/** Writes the version a proposal asks for. Returns the article and the new version. */
-async function applyProposal(
+/** Publishes the article version a proposal asks for. Returns the article and version ids. */
+async function publishProposalVersion(
   deps: CoreDeps,
   tx: DbTransaction,
   proposal: ProposalRow,
@@ -82,7 +82,7 @@ async function applyProposal(
     const articleId = await nextArticleId(tx);
     await tx.insert(articles).values({ id: articleId, createdAt: deps.clock.now() });
     const versionId = await publishVersion(deps, tx, {
-      ...contentToPublish(proposal, request),
+      ...articleContentToPublish(proposal, request),
       ...provenance,
       articleId,
       versionNo: 1,
@@ -92,7 +92,7 @@ async function applyProposal(
     return { articleId, versionId };
   }
 
-  const { articleId, baseVersionId } = targetOf(proposal);
+  const { articleId, baseVersionId } = targetIdsFromProposal(proposal);
   const versionNo = await lockArticleForWrite(tx, articleId, baseVersionId);
   const [base] = await tx
     .select()
@@ -103,7 +103,7 @@ async function applyProposal(
   const overrides =
     proposal.type === 'archive'
       ? { status: 'archived' as const }
-      : contentToPublish(proposal, request);
+      : articleContentToPublish(proposal, request);
   const versionId = await publishVersion(deps, tx, {
     ...articleContentFrom(base),
     ...overrides,
@@ -138,7 +138,7 @@ export async function acceptProposal(
         throw new InvalidReviewError('body.edited', 'An archive proposal has no content to edit');
       }
 
-      const { articleId, versionId } = await applyProposal(deps, tx, proposal, request);
+      const { articleId, versionId } = await publishProposalVersion(deps, tx, proposal, request);
       await tx
         .update(proposals)
         .set({
@@ -211,7 +211,7 @@ export async function requestRegenerate(
   request: RegenerateProposalRequest,
 ): Promise<RegenerateProposalResponse> {
   const [proposal] = await deps.db.select().from(proposals).where(eq(proposals.id, proposalId));
-  assertPending(proposal, proposalId);
+  assertPendingProposal(proposal, proposalId);
   if (!deps.models.configured) throw new LlmNotConfiguredError('regenerate');
 
   await deps.queue.enqueue(JOBS.regenerateProposal, {
