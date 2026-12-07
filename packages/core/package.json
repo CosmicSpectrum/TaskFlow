@@ -2,13 +2,18 @@
   "name": "@kb/core",
   "version": "0.0.0",
   "private": true,
-  "description": "Domain and AI logic (graphs, retrieval, KB services, queue). Filled in step 0e.",
+  "description": "Domain and AI layer: LLM model factory, indexing, hybrid retrieval, tracing, queue interface, KB services and the answer/change graphs.",
   "type": "module",
   "exports": {
     ".": {
       "@kb/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@kb/source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
     }
   },
   "scripts": {
@@ -17,7 +22,12 @@
   },
   "dependencies": {
     "@kb/db": "workspace:*",
-    "@kb/shared": "workspace:*"
+    "@kb/shared": "workspace:*",
+    "@langchain/core": "^1.5.2",
+    "@langchain/google-genai": "^2.3.8",
+    "@langchain/langgraph": "^1.7.7",
+    "@langchain/textsplitters": "^1.0.2",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

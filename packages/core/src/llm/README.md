@@ -1,0 +1,45 @@
+# core/llm — models per task
+
+Every LLM call belongs to one **task**; the task picks the model from env (D4). Switching a model is an
+env change; switching provider is a new branch in `createModelProvider`.
+
+| Task         | Used by                                       | Env variable       | Default model           | Why                                                                |
+| ------------ | --------------------------------------------- | ------------------ | ----------------------- | ------------------------------------------------------------------ |
+| `answer`     | answer graph: generate the cited answer       | `MODEL_ANSWER`     | `gemini-3.8-flash`      | High volume, latency-sensitive, must stay faithful to sources.     |
+| `rewrite`    | answer graph: follow-up → standalone question | `MODEL_SCREEN`     | `gemini-3.5-flash-lite` | D7: a cheap rewrite step, only when there is history.              |
+| `grade`      | answer graph: relevance of all chunks         | `MODEL_ANSWER`     | `gemini-3.8-flash`      | Decides decline vs answer; on the latency path of every question.  |
+| `verify`     | answer graph: LLM judge after quote check     | `MODEL_ANSWER`     | `gemini-3.8-flash`      | Runs on every answer; the deterministic quote check does the rest. |
+| `normalize`  | change graph: structured change, corrections  | `MODEL_DRAFT`      | `gemini-4-hydrogen`     | Once per change; its output steers every later step.               |
+| `screen`     | change graph: per candidate article           | `MODEL_SCREEN`     | `gemini-3.5-flash-lite` | Runs per article per change: dominates cost at 1,000 articles.     |
+| `plan`       | change graph: create / update / archive plan  | `MODEL_DRAFT`      | `gemini-4-hydrogen`     | Low volume, quality matters most.                                  |
+| `draft`      | change graph: targeted edits / new article    | `MODEL_DRAFT`      | `gemini-4-hydrogen`     | Low volume, quality matters most.                                  |
+| `compliance` | change graph: does a draft break a lesson?    | `MODEL_SCREEN`     | `gemini-3.5-flash-lite` | D10: a flash-lite judge.                                           |
+| `lesson`     | learning loop: feedback → one general rule    | `MODEL_DRAFT`      | `gemini-4-hydrogen`     | Generalizing feedback well is the hard part of the loop.           |
+| `judge`      | eval: answer facts / proposal quality         | `MODEL_JUDGE`      | `gemini-4-hydrogen`     | A judge should be at least as strong as what it judges.            |
+| embeddings   | indexing, retrieval, lessons                  | `MODEL_EMBEDDINGS` | `gemini-embedding-001`  | 768 dims, separate `RETRIEVAL_QUERY` / `RETRIEVAL_DOCUMENT`.       |
+
+## Behaviour
+
+- **No key, no crash (D14).** `createModelProvider(config)` always succeeds. Without `GOOGLE_API_KEY`,
+  `configured` is `false` and `chat()` / `embeddings()` throw `LlmNotConfiguredError` (API: 503
+  `LLM_NOT_CONFIGURED`). Degraded paths check `configured` first: keyword-only retrieval, null
+  embeddings, changes stored as `waiting_for_ai`.
+- **Temperature 0** on every chat model.
+- **Retries:** LangChain's built-in `AsyncCaller` (p-retry, exponential backoff 1 s, 2 s, 4 s, 8 s with
+  random jitter ×[1, 2), 4 retries). We only replace its failure classifier (`retry.ts`): 429 and 5xx
+  and network errors retry, honouring Gemini's "retry in Ns" hint (up to 60 s); other 4xx fail fast.
+  The default classifier gives up on Gemini 429s because they carry no `Retry-After` header.
+- **Token usage:** run model calls inside a `TraceRecorder` step and pass `step.config` to `invoke`; a
+  callback sums `usage_metadata` (works through `withStructuredOutput`).
+- **Token estimates** (`estimateTokens`, ~4 chars per token) are for budgets only (chunk cap, history
+  window).
+- **Embeddings:** `gemini-embedding-001` truncated to 768 dims (`outputDimensionality`). Vectors are
+  not re-normalized: cosine distance is scale-invariant. Note that `@langchain/google-genai` returns an
+  empty vector for a failed batch instead of throwing; `core/indexing` treats any vector that is not
+  768 finite numbers as "not embedded" (C1).
+
+## Tests
+
+`@kb/core/testing` provides `createFakeModelProvider` (`ScriptedChatModel` per task, structured output
+supported) and `HashEmbeddings` (deterministic 768-dim feature hashing; similar texts get similar
+vectors). No test calls a real model.

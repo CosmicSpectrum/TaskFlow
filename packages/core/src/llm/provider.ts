@@ -1,0 +1,116 @@
+import type { EmbeddingsInterface } from '@langchain/core/embeddings';
+import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
+import { type Config, EMBEDDING_DIMENSIONS, isLlmConfigured } from '@kb/shared';
+import { ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings } from '@langchain/google-genai';
+
+import { LlmNotConfiguredError } from '../errors.ts';
+import { LLM_MAX_RETRIES, onFailedLlmAttempt } from './retry.ts';
+import { type LlmTask, modelForTask } from './tasks.ts';
+
+/**
+ * Embeddings are asymmetric (D4): documents (chunks, lessons) and search queries use different
+ * Gemini task types (`RETRIEVAL_DOCUMENT` vs `RETRIEVAL_QUERY`), so they get separate instances.
+ */
+export type EmbeddingPurpose = 'query' | 'document';
+
+/**
+ * Hands out LangChain models per task (D4). Implementations: `createModelProvider(config)` (Gemini) and
+ * the fakes in `@kb/core/testing`.
+ *
+ * Without an API key the provider still exists (the app must boot, D14) but `configured` is false and
+ * `chat()` / `embeddings()` throw `LlmNotConfiguredError`. Check `configured` first wherever a
+ * degraded path exists (keyword-only search, storing changes as `waiting_for_ai`, null embeddings).
+ */
+export interface ModelProvider {
+  /** True when a provider API key is set: AI features are available. */
+  readonly configured: boolean;
+  /**
+   * Chat model for a task: temperature 0, retries with exponential backoff + jitter on 429/5xx. Use
+   * `.withStructuredOutput(zodSchema)` for structured output. Pass a `TraceRecorder` step's
+   * `config` to `invoke` so token usage lands in the trace.
+   * @throws LlmNotConfiguredError when `configured` is false.
+   */
+  chat(task: LlmTask): BaseChatModel;
+  /** Model name configured for a task (for traces and logs). Never throws. */
+  modelName(task: LlmTask): string;
+  /**
+   * Embeddings (768 dims). `embedQuery` / `embedDocuments` both exist on each instance; pick the
+   * instance by purpose, not the method.
+   * @throws LlmNotConfiguredError when `configured` is false.
+   */
+  embeddings(purpose: EmbeddingPurpose): EmbeddingsInterface;
+  /** Embedding model name (for traces and logs). */
+  readonly embeddingModelName: string;
+}
+
+/** Re-exported for convenience: true when the configured provider has an API key. */
+export { isLlmConfigured };
+
+type ModelConfig = Pick<
+  Config,
+  | 'LLM_PROVIDER'
+  | 'GOOGLE_API_KEY'
+  | 'MODEL_ANSWER'
+  | 'MODEL_SCREEN'
+  | 'MODEL_DRAFT'
+  | 'MODEL_JUDGE'
+  | 'MODEL_EMBEDDINGS'
+  | 'EMBEDDING_DIMENSIONS'
+>;
+
+type GoogleTaskType = NonNullable<
+  NonNullable<ConstructorParameters<typeof GoogleGenerativeAIEmbeddings>[0]>['taskType']
+>;
+/** String values of `@google/generative-ai`'s `TaskType` enum (not a direct dependency). */
+const GEMINI_TASK_TYPE: Record<EmbeddingPurpose, GoogleTaskType> = {
+  query: 'RETRIEVAL_QUERY' as GoogleTaskType,
+  document: 'RETRIEVAL_DOCUMENT' as GoogleTaskType,
+};
+
+/**
+ * Builds the provider from config. Model instances are created lazily and cached per task / purpose.
+ * Never throws for a missing key: the returned provider reports `configured: false`.
+ */
+export function createModelProvider(config: ModelConfig): ModelProvider {
+  const configured = isLlmConfigured(config);
+  const apiKey = config.GOOGLE_API_KEY;
+  const chats = new Map<LlmTask, BaseChatModel>();
+  const embeddings = new Map<EmbeddingPurpose, EmbeddingsInterface>();
+
+  return {
+    configured,
+    embeddingModelName: config.MODEL_EMBEDDINGS,
+    modelName: (task) => modelForTask(config, task),
+    chat(task) {
+      if (!configured || apiKey === undefined) throw new LlmNotConfiguredError(task);
+      let model = chats.get(task);
+      if (!model) {
+        model = new ChatGoogleGenerativeAI({
+          model: modelForTask(config, task),
+          apiKey,
+          temperature: 0,
+          maxRetries: LLM_MAX_RETRIES,
+          onFailedAttempt: onFailedLlmAttempt,
+        });
+        chats.set(task, model);
+      }
+      return model;
+    },
+    embeddings(purpose) {
+      if (!configured || apiKey === undefined) throw new LlmNotConfiguredError(`embeddings`);
+      let model = embeddings.get(purpose);
+      if (!model) {
+        model = new GoogleGenerativeAIEmbeddings({
+          model: config.MODEL_EMBEDDINGS,
+          apiKey,
+          taskType: GEMINI_TASK_TYPE[purpose],
+          outputDimensionality: EMBEDDING_DIMENSIONS,
+          maxRetries: LLM_MAX_RETRIES,
+          onFailedAttempt: onFailedLlmAttempt,
+        });
+        embeddings.set(purpose, model);
+      }
+      return model;
+    },
+  };
+}
