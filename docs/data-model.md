@@ -135,12 +135,12 @@ arrays in `@kb/shared` (`enums.ts`), the single source of truth; adding a value 
 - Archive = a version with `status = archived`. Its chunks are removed, so it can't be cited. Rolling back restores it.
 - Rollback = a new version copied from an older one (`source = rollback`, `rolled_back_from_version_id` set).
 - `ARTICLE_CHUNKS` holds only the current version of active articles: retrieval always sees the latest approved knowledge base.
-- Embeddings never block a write (C1): chunks are inserted with `embedding = NULL` when embedding fails or no key is set, are keyword-searchable through `tsv` immediately, and the worker backfills them (partial index on `embedding IS NULL`).
+- Writes never call the embedding API (C1, C14): every write inserts chunks with `embedding = NULL`, keyword-searchable through `tsv` immediately, and enqueues `backfill-embeddings` in the same transaction; the worker embeds them asynchronously (partial index on `embedding IS NULL`). With no key, chunks stay keyword-only until one is added.
 - Embedding columns are `vector(768)`. Env `EMBEDDING_DIMENSIONS` must equal 768 (config validation fails otherwise); changing it needs a new migration and re-embedding.
 - Indexes: HNSW (`vector_cosine_ops`) on chunk and lesson embeddings, GIN on `tsv`, plus status / FK indexes for the queue and review screens.
 - **Write recipe** (manual edit, archive, rollback, accepted update/archive proposal; `lockArticleForWrite` and `toOutdatedOnVersionConflict` in `core/kb`):
-  1. Before the transaction: prepare and embed the chunks (C1).
-  2. In one transaction: `SELECT … FROM articles WHERE id = :id FOR UPDATE` (concurrent writers of the same article queue here), compare `current_version_id` with the write's base version (mismatch → `409 OUTDATED`), insert the version with `version_no` = current + 1, move `current_version_id` to it, replace the chunks.
+  1. Before the transaction: prepare the chunks (pure; no embedding call, C14).
+  2. In one transaction: `SELECT … FROM articles WHERE id = :id FOR UPDATE` (concurrent writers of the same article queue here), compare `current_version_id` with the write's base version (mismatch → `409 OUTDATED`), insert the version with `version_no` = current + 1, move `current_version_id` to it, replace the chunks (null embeddings), enqueue `backfill-embeddings`.
   3. Safety net: a `UNIQUE(article_id, version_no)` violation (`23505`) is also reported as `409 OUTDATED`, never a 500.
 - "Outdated" is never stored (C4): a pending proposal is outdated when `base_version_id ≠ articles.current_version_id`. Regenerate marks the old proposal `superseded` and inserts the new one for the same change + article, in that order, in one transaction.
 - `PROPOSALS.proposed` is authoritative: for an update it is the full content produced by applying `edits` to the base version at draft time. `edits` are the reviewable hunks with their reasons. Accept publishes `proposed` (or the reviewer's edited content) and never re-applies `edits`.

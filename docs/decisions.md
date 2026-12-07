@@ -200,6 +200,8 @@ Gaps found while writing `specs/`, resolved by the user.
 - **C10. Archive scenarios** use a manually entered change against `kb-009` (stale 2024 guests article); no real CSV change leads to an archive.
 - **C11. Temperature: model default (revises D12's "temperature 0").** Google recommends keeping Gemini 3+ at the default 1.0 (lower can cause looping / worse reasoning), and temperature 0 isn't truly deterministic on hosted models anyway. Consistency comes from zod-validated structured outputs, the verify/judge steps, exact-match edits, and the eval's `--repeat` stability check. Each model's temperature is an **optional config value** next to its model var (`MODEL_ANSWER_TEMPERATURE`, `MODEL_SCREEN_TEMPERATURE`, `MODEL_DRAFT_TEMPERATURE`, `MODEL_JUDGE_TEMPERATURE`); unset = provider default. Future-proofing only, in case the eval shows a reason to tune it. (Code change applied during the Wave 0 baseline review.)
 - **C12. Contract additions from the Grok design review.** `pendingProposals` on the article summary (library column + article banner), `versionNo` and `versionCreatedAt` on citations (source cards show "v3 · date"), `changesProcessing` on `/api/status` (header "agent working" indicator). Live per-change progress ("3 of 8 candidates checked") is skipped: not required. The web app is ported from Grok's React 18 + antd 5 code to our React 19 stack.
+- **C13. UI updates by polling; feed cursor kept.** The web app polls the API with TanStack Query (`refetchInterval`) for the changes feed, review-queue badge, new-proposal toast and status indicator. No realtime mechanism (SSE/websockets): not needed for this workload. `feed_cursors` stays: it serves the backend poller (worker → changelog mock), not the UI.
+- **C14. Fully asynchronous embedding (revises C1/D11).** Writes (manual edit, archive, rollback, accept) never call the embedding API: they store chunks with null embeddings and enqueue `backfill-embeddings` (pg-boss, same transaction, singleton key so bursts collapse). The worker embeds within seconds. Write path has no external network call; new content is keyword-searchable on commit and fully hybrid-searchable seconds later.
 - **Demo storyline approved:** CHG-001 proposals → reject kb-023 update with a reason → lesson → CHG-004 supersedes and applies the lesson → accept kb-024 → answer changes 250 → 1,500 with "updated since" citation.
 
 ---
@@ -215,6 +217,9 @@ Collected during design; the README's 1,000-articles / 50-changes-a-week section
 - **Queue:** pg-boss behind a `JobQueue` interface; swap for Kafka/SQS when there are many producers/consumers across services.
 - **Rate limits:** in-memory per API instance today; shared store (Redis) with multiple API instances.
 - **Learning loop at volume:** lesson de-duplication/merging (open point) before lessons crowd the top-k; fine-tuning only with far more feedback.
+- **UI freshness:** polling is fine at this scale; SSE (one-way server push) is the next step if many reviewers keep the app open.
+- **Embedding service:** extract the worker's embed job into a dedicated embedding service consuming an "embed" queue: scaled, rate-limited and batched independently; every article may lack an embedding at any moment and search still works (keyword leg).
+- **Embedding model migration:** add a new vector column, backfill it in the background with the new model, switch reads over, then drop the old column (vectors from different models are not comparable).
 - **Observability:** Langfuse/LangSmith and metrics (Prometheus/Grafana) in production.
 
 ---

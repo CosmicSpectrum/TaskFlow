@@ -3,12 +3,14 @@
  *
  * Rules every write follows (docs/data-model.md, "Write recipe"; `publishVersionFixture` in
  * `@kb/core/testing` is a working example):
- * - Chunks: `prepareChunks` + `embedChunks` BEFORE the transaction (embedding never blocks the write,
- *   C1: null embeddings are fine). Archived versions get no chunks.
+ * - Chunks: `prepareChunks` (pure, no I/O). Writes NEVER call the embedding API (C14): chunks are
+ *   stored with null embeddings and the worker embeds them asynchronously. Archived versions get no
+ *   chunks.
  * - In ONE transaction: `lockArticleForWrite(tx, articleId, baseVersionId)` (row lock + optimistic
  *   check → `OutdatedError`, 409) returns the next version number; insert the version (append-only),
- *   move `articles.current_version_id`, then `replaceChunks(tx, …)`, so the new version is searchable
- *   the moment it commits.
+ *   move `articles.current_version_id`, then `replaceChunks(tx, …)`, so the new version is
+ *   keyword-searchable the moment it commits, and enqueue `backfill-embeddings` in the same
+ *   transaction (`{ executor: toPgBossDb(tx), singletonKey }`) so the vector leg catches up in seconds.
  * - Wrap the transaction in `catch (error) { throw await toOutdatedOnVersionConflict(…) }`: a
  *   UNIQUE(article_id, version_no) violation is reported as `OutdatedError` too, never a 500.
  * - Errors: `NotFoundError`, `OutdatedError`, `NotPendingError` from `../errors.ts` (mapped to the
@@ -177,11 +179,11 @@ export function rollbackArticle(
 }
 
 /**
- * POST /api/proposals/:id/accept (D11). Embed before the transaction; then in ONE transaction: lock
+ * POST /api/proposals/:id/accept (D11). In ONE transaction (no embedding call, C14): lock
  * the proposal row (`FOR UPDATE`) and check it is pending (`NotPendingError`); `lockArticleForWrite`
  * on the base version (`OutdatedError`), or for `create` insert a new article with id
  * `nextArticleId(tx)` from `@kb/db`; insert the version (source `proposal`, `proposal_id`, author =
- * reviewer), replace chunks, mark the proposal accepted (`resulting_version_id`, reviewer, reviewedAt,
+ * reviewer), replace chunks, enqueue `backfill-embeddings`, mark the proposal accepted (`resulting_version_id`, reviewer, reviewedAt,
  * `reviewer_edited` when `request.edited` is given). Publishes `proposed` as stored (or the
  * reviewer's `edited` content): `edits` were already applied to build `proposed` at draft time and are
  * never re-applied. After commit: edit-and-accept enqueues
