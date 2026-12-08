@@ -26,6 +26,7 @@ import {
   toGrade,
 } from './schemas.ts';
 import { type RelevantSource, type Source, newestFirst, toSource } from './sources.ts';
+import { tidyDraft } from './tidy-draft.ts';
 
 /** Chunks retrieved per search (D7). */
 export const RETRIEVE_K = 8;
@@ -270,7 +271,7 @@ export function buildAnswerGraph(deps: CoreDeps, trace: TraceRecorder) {
           answerMessages({ question: state.standaloneQuestion, sources: state.relevant, retry }),
           step.config,
         )
-        .then(toAnswerDraft),
+        .then((output) => tidyDraft(toAnswerDraft(output))),
     );
     const drafts = state.drafts + 1;
     // The answer model can only decline as "not covered": off-topic and injection are decided at
@@ -311,9 +312,13 @@ export function buildAnswerGraph(deps: CoreDeps, trace: TraceRecorder) {
           context: quoteContext(c.quote, source.content),
         };
       });
+      // C22: the first draft gets the fast judge, whose rejections proved reliable (Flash agreed with
+      // 23 of 24); the second and the trimmed draft get the stronger one, where the fast judge
+      // rejected correct multi-quote and conflict claims.
+      const judgeTask = state.drafts >= 2 || state.trimmed ? 'reverify' : 'verify';
       const verdict = await trace.step('verify:judge', (step) =>
         invokeWithTimeout(
-          deps.models.chat('verify').withStructuredOutput(VerdictSchema),
+          deps.models.chat(judgeTask).withStructuredOutput(VerdictSchema),
           verifyMessages({ question: state.standaloneQuestion, answer: draft.answer, citations }),
           step.config,
         ),
@@ -359,7 +364,7 @@ export function buildAnswerGraph(deps: CoreDeps, trace: TraceRecorder) {
           }),
           step.config,
         )
-        .then(toAnswerDraft),
+        .then((output) => tidyDraft(toAnswerDraft(output))),
     );
     if (trimmed.status === 'declined' || trimmed.answer.trim() === '') {
       return { draft: trimmed, trimmed: true, result: declined('verification_failed') };

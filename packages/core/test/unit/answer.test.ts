@@ -15,6 +15,7 @@ import { answerMessages } from '../../src/answer/prompts/answer.ts';
 import { escapeData } from '../../src/answer/prompts/format.ts';
 import { verifyMessages } from '../../src/answer/prompts/verify.ts';
 import { quoteContext } from '../../src/answer/quotes.ts';
+import { tidyDraft } from '../../src/answer/tidy-draft.ts';
 import type { AnswerDraft } from '../../src/answer/schemas.ts';
 import { type RelevantSource, newestFirst } from '../../src/answer/sources.ts';
 import { createTestDeps } from '../../src/testing/index.ts';
@@ -258,5 +259,52 @@ describe('withMissingPart', () => {
     expect(withMissingPart('250 actions [1]. ', 'buying extra actions.')).toBe(
       "250 actions [1].\n\nThe knowledge base doesn't cover buying extra actions.",
     );
+  });
+});
+
+describe('tidyDraft (C22)', () => {
+  const base = { status: 'answered' as const, missingPart: null };
+
+  it('unwraps a quote the model wrapped in quote marks', () => {
+    const tidied = tidyDraft({
+      ...base,
+      answer: 'Five plans [1].',
+      citations: [{ source: 2, quote: '"TaskFlow offers five plans."' }],
+    });
+    expect(tidied.citations).toEqual([{ source: 2, quote: 'TaskFlow offers five plans.' }]);
+  });
+
+  it('leaves a quote that only ends with a quote mark alone', () => {
+    const quote = "Automations won't 'catch up'";
+    expect(
+      tidyDraft({ ...base, answer: 'No [1].', citations: [{ source: 1, quote }] }).citations[0]
+        ?.quote,
+    ).toBe(quote);
+  });
+
+  it('merges a repeated citation and renumbers the markers', () => {
+    const tidied = tidyDraft({
+      ...base,
+      answer: 'A [1]. B [2]. C [3][1].',
+      citations: [
+        { source: 1, quote: 'Standard: 250 actions' },
+        { source: 2, quote: 'Pro: 25,000 actions' },
+        { source: 1, quote: '**Standard:** 250 actions' },
+      ],
+    });
+    expect(tidied.citations).toEqual([
+      { source: 1, quote: 'Standard: 250 actions' },
+      { source: 2, quote: 'Pro: 25,000 actions' },
+    ]);
+    expect(tidied.answer).toBe('A [1]. B [2]. C [1].');
+  });
+
+  it('keeps markers out of range for checkDraft to report', () => {
+    const tidied = tidyDraft({
+      ...base,
+      answer: 'A [1] [7].',
+      citations: [{ source: 1, quote: 'x' }],
+    });
+    expect(tidied.answer).toBe('A [1] [7].');
   });
 });

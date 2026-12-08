@@ -188,7 +188,8 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline }) => {
             'answer',
             draft({ answer: '500 actions [1].', cites: [['kb-024', 'Standard: 500 actions per month']] }),
           );
-          deps.models.script('verify', supported);
+          // The first draft fails the quote check, so only the second reaches a judge: the stronger one.
+          deps.models.script('reverify', supported);
         },
       );
       And('its second draft quotes "Standard: 250 actions per month" from kb-024', () => {
@@ -282,7 +283,8 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline }) => {
       );
       And('the verify judge rejects "Extra actions cost $5" each time', () => {
         const rejected = { supported: false, unsupportedClaims: ['Extra actions cost $5'] };
-        deps.models.script('verify', rejected, rejected, supported);
+        deps.models.script('verify', rejected);
+    deps.models.script('reverify', rejected, supported);
       });
       When(
         'a support agent asks "How many automation actions does the Standard plan include?"',
@@ -293,7 +295,9 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline }) => {
       Then('the rejected claim is removed and the rest is verified again', () => {
         expect(response.answer).not.toContain('$5');
         expect(promptsOf(deps, 'answer')[2]).toContain('- Extra actions cost $5');
-        expect(deps.models.model('verify').calls).toHaveLength(3);
+        // The first draft is judged by the fast judge; the second and the trimmed one by the stronger.
+        expect(deps.models.model('verify').calls).toHaveLength(1);
+        expect(deps.models.model('reverify').calls).toHaveLength(2);
       });
       And(
         "the outcome is \"partial\" with a note that some details couldn't be verified",

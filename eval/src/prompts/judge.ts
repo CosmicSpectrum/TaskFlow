@@ -31,11 +31,11 @@ Grade only against what is in the JSON. Never use your own knowledge about any p
 
 3. unsupportedClaims: list every factual claim in the answer that no citation supports, neither by its quote nor by its passage.
    - A citation supports what its quote says, and its article id, title and date.
-   - Its "passage" (the article text around the quote) is context: a claim that places the quoted fact in that context is supported, for example "on the Free plan" for a quote under the Free plan heading.
+   - Its "passage" (the article text around the quote) is context: a claim that places the quoted fact in that context is supported, for example "on the Gold plan" for a quote under the Gold plan heading.
    - Not unsupported: saying what the knowledge base does not cover, polite filler, and applying a quoted rule to facts given in the question.
    - Return an empty list when every claim is supported.
 
-4. looseCitations: list every factual claim that the passage of a citation it is marked with states, but not that citation's quote (for example "Pro costs $19" marked with a quote that doesn't mention $19, when its passage does). Such a claim is not in unsupportedClaims. Return an empty list when there are none.
+4. looseCitations: list every factual claim that the passage of a citation it is marked with states, but not that citation's quote (for example "Gold costs $30" marked with a quote that doesn't mention $30, when its passage does). Such a claim is not in unsupportedClaims. Return an empty list when there are none.
 
 Evidence: for "present", "contradicted" and asserted claims, copy the relevant sentence from the answer exactly.
 Otherwise use an empty string.`;

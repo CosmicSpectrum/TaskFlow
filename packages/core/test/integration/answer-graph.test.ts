@@ -87,11 +87,11 @@ describe('answerQuestion', () => {
       }),
       STANDARD_DRAFT,
     );
-    deps.models.script(
-      'verify',
-      { supported: false, unsupportedClaims: ['extra actions cost $5'] },
-      supported,
-    );
+    deps.models.script('verify', {
+      supported: false,
+      unsupportedClaims: ['extra actions cost $5'],
+    });
+    deps.models.script('reverify', supported);
 
     const response = await answerQuestion(deps, { question: STANDARD_QUESTION });
 
@@ -119,7 +119,8 @@ describe('answerQuestion', () => {
       trimmed({ answer: 'The Standard plan includes 250 actions per month [1].' }),
     );
     const rejected = { supported: false, unsupportedClaims: ['Extra actions cost $5'] };
-    deps.models.script('verify', rejected, rejected, supported);
+    deps.models.script('verify', rejected);
+    deps.models.script('reverify', rejected, supported);
 
     const response = await answerQuestion(deps, { question: STANDARD_QUESTION });
 
@@ -168,7 +169,8 @@ describe('answerQuestion', () => {
       }),
     );
     const rejected = { supported: false, unsupportedClaims: ['Extra actions cost $5'] };
-    deps.models.script('verify', rejected, rejected, supported);
+    deps.models.script('verify', rejected);
+    deps.models.script('reverify', rejected, supported);
 
     const response = await answerQuestion(deps, { question: STANDARD_QUESTION });
 
@@ -185,7 +187,8 @@ describe('answerQuestion', () => {
       trimmed({ answer: 'The Standard plan includes 250 actions per month [1].' }),
     );
     const rejected = { supported: false, unsupportedClaims: ['250 actions'] };
-    deps.models.script('verify', rejected, rejected, rejected);
+    deps.models.script('verify', rejected);
+    deps.models.script('reverify', rejected, rejected);
 
     const response = await answerQuestion(deps, { question: STANDARD_QUESTION });
 
@@ -207,19 +210,22 @@ describe('answerQuestion', () => {
       draft({ status: 'declined', answer: '', cites: [] }),
     );
     const rejected = { supported: false, unsupportedClaims: ['250 actions'] };
-    deps.models.script('verify', rejected, rejected);
+    deps.models.script('verify', rejected);
+    deps.models.script('reverify', rejected);
 
     const response = await answerQuestion(deps, { question: STANDARD_QUESTION });
 
     expect(response).toMatchObject({ outcome: 'declined', declineReason: 'verification_failed' });
-    expect(deps.models.model('verify').calls).toHaveLength(2);
+    expect(deps.models.model('verify').calls).toHaveLength(1);
+    expect(deps.models.model('reverify').calls).toHaveLength(1);
   });
 
   it('declines without trimming when the judge rejects the last draft without naming a claim', async () => {
     deps.models.script('grade', gradeRelevant('kb-024'));
     deps.models.script('answer', STANDARD_DRAFT, STANDARD_DRAFT);
     const rejected = { supported: false, unsupportedClaims: [] };
-    deps.models.script('verify', rejected, rejected);
+    deps.models.script('verify', rejected);
+    deps.models.script('reverify', rejected);
 
     const response = await answerQuestion(deps, { question: STANDARD_QUESTION });
 
@@ -330,7 +336,8 @@ describe('answerQuestion', () => {
   it('gives the regeneration a generic reason when the judge names no claim', async () => {
     deps.models.script('grade', gradeRelevant('kb-024'));
     deps.models.script('answer', STANDARD_DRAFT, STANDARD_DRAFT);
-    deps.models.script('verify', { supported: false, unsupportedClaims: [] }, supported);
+    deps.models.script('verify', { supported: false, unsupportedClaims: [] });
+    deps.models.script('reverify', supported);
 
     const response = await answerQuestion(deps, { question: STANDARD_QUESTION });
 
