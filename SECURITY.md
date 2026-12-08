@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report vulnerabilities privately through GitHub's
-[private vulnerability reporting](https://github.com/CosmicSpectrum/TaskFlow-Monday/security/advisories/new)
+[private vulnerability reporting](https://github.com/CosmicSpectrum/TaskFlow/security/advisories/new)
 (the **Security** tab of this repository, then **Report a vulnerability**).
 Do not open a public issue for security problems.
 
