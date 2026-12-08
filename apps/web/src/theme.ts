@@ -1,7 +1,7 @@
 import type { ThemeConfig } from 'antd';
 
 /**
- * antd theme, ported from the design package (light only). One accent (deep teal); every other
+ * antd theme, following the UI mock-ups (light only). One accent (deep teal); every other
  * colour carries meaning (see `semantic`). Soft tag backgrounds are derived with `color-mix`.
  */
 const accent = '#0E7C7B';

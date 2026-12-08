@@ -1,4 +1,4 @@
-# Answer graph
+# core/answer — answer graph
 
 `answerQuestion` runs one LangGraph `StateGraph` per question (D3, D7): explicit steps, bounded loops (at
 most 2 searches, 2 drafts and 1 trim), each step traced. Code: `graph.ts`; prompts, one per file: `prompts/`.

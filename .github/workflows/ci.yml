@@ -29,7 +29,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      # Type-aware ESLint over the whole workspace (now incl. the web app) exceeds Node's default heap.
+      # Type-aware ESLint over the whole workspace exceeds Node's default heap.
       - run: pnpm lint
         env:
           NODE_OPTIONS: --max-old-space-size=4096

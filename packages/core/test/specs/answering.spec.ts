@@ -5,7 +5,12 @@ import type { AskResponse, GapListResponse, Trace } from '@kb/shared';
 import { afterAll, beforeAll, expect } from 'vitest';
 import { ZodError } from 'zod';
 
-import { answerQuestion, getConversation, listGaps, quoteAppearsIn } from '../../src/answer/index.ts';
+import {
+  answerQuestion,
+  getConversation,
+  listGaps,
+  quoteAppearsIn,
+} from '../../src/answer/index.ts';
 import { kb } from '../../src/index.ts';
 import { type TestDeps, createTestDeps } from '../../src/testing/index.ts';
 import {
@@ -73,40 +78,46 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline }) => {
     });
   });
 
-  Scenario('Sources reach the model newest first, with their dates', ({ Given, When, Then, And }) => {
-    const question = 'Can guests edit items on a shareable board?';
-    Given('retrieval returns kb-009, kb-008 and kb-007 for a question about guests', () => {
-      deps.models.script('grade', gradeRelevant('kb-009', 'kb-008', 'kb-007'));
-      deps.models.script(
-        'answer',
-        draft({
-          answer: 'Guests can edit items assigned to them [1].',
-          cites: [['kb-008', 'Edit items assigned to them']],
-        }),
+  Scenario(
+    'Sources reach the model newest first, with their dates',
+    ({ Given, When, Then, And }) => {
+      const question = 'Can guests edit items on a shareable board?';
+      Given('retrieval returns kb-009, kb-008 and kb-007 for a question about guests', () => {
+        deps.models.script('grade', gradeRelevant('kb-009', 'kb-008', 'kb-007'));
+        deps.models.script(
+          'answer',
+          draft({
+            answer: 'Guests can edit items assigned to them [1].',
+            cites: [['kb-008', 'Edit items assigned to them']],
+          }),
+        );
+        deps.models.script('verify', supported);
+      });
+      When('the answer is generated', async () => {
+        response = await answerQuestion(deps, { question });
+        expect(response.outcome).toBe('answered');
+      });
+      Then(
+        'kb-007 and kb-008 (2026-05-12) are given to the model before kb-009 (2024-03-11)',
+        () => {
+          const [prompt] = promptsOf(deps, 'answer');
+          const order = answerSourceOrder(prompt ?? '').map((s) => s.articleId);
+          expect([...order].sort()).toEqual(['kb-007', 'kb-008', 'kb-009']);
+          expect(order[2]).toBe('kb-009');
+        },
       );
-      deps.models.script('verify', supported);
-    });
-    When('the answer is generated', async () => {
-      response = await answerQuestion(deps, { question });
-      expect(response.outcome).toBe('answered');
-    });
-    Then('kb-007 and kb-008 (2026-05-12) are given to the model before kb-009 (2024-03-11)', () => {
-      const [prompt] = promptsOf(deps, 'answer');
-      const order = answerSourceOrder(prompt ?? '').map((s) => s.articleId);
-      expect([...order].sort()).toEqual(['kb-007', 'kb-008', 'kb-009']);
-      expect(order[2]).toBe('kb-009');
-    });
-    And('each source carries its last updated date', () => {
-      const [prompt] = promptsOf(deps, 'answer');
-      expect(answerSourceOrder(prompt ?? '')).toEqual(
-        expect.arrayContaining([
-          { articleId: 'kb-007', updated: '2026-05-12' },
-          { articleId: 'kb-008', updated: '2026-05-12' },
-          { articleId: 'kb-009', updated: '2024-03-11' },
-        ]),
-      );
-    });
-  });
+      And('each source carries its last updated date', () => {
+        const [prompt] = promptsOf(deps, 'answer');
+        expect(answerSourceOrder(prompt ?? '')).toEqual(
+          expect.arrayContaining([
+            { articleId: 'kb-007', updated: '2026-05-12' },
+            { articleId: 'kb-008', updated: '2026-05-12' },
+            { articleId: 'kb-009', updated: '2024-03-11' },
+          ]),
+        );
+      });
+    },
+  );
 
   ScenarioOutline(
     'Only missing knowledge is listed as a knowledge gap',
@@ -186,7 +197,10 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline }) => {
           deps.models.script('grade', gradeRelevant('kb-024'));
           deps.models.script(
             'answer',
-            draft({ answer: '500 actions [1].', cites: [['kb-024', 'Standard: 500 actions per month']] }),
+            draft({
+              answer: '500 actions [1].',
+              cites: [['kb-024', 'Standard: 500 actions per month']],
+            }),
           );
           // The first draft fails the quote check, so only the second reaches a judge: the stronger one.
           deps.models.script('reverify', supported);
@@ -195,7 +209,10 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline }) => {
       And('its second draft quotes "Standard: 250 actions per month" from kb-024', () => {
         deps.models.script(
           'answer',
-          draft({ answer: '250 actions [1].', cites: [['kb-024', 'Standard: 250 actions per month']] }),
+          draft({
+            answer: '250 actions [1].',
+            cites: [['kb-024', 'Standard: 250 actions per month']],
+          }),
         );
       });
       When(
@@ -234,11 +251,14 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline }) => {
   Scenario(
     'An answer that fails verification twice is declined and flagged',
     ({ Given, When, Then, And }) => {
-      Given("every draft from the answer model quotes text that isn't in its source article", () => {
-        const wrong = draft({ cites: [['kb-024', 'Standard: 500 actions per month']] });
-        deps.models.script('grade', gradeRelevant('kb-024'));
-        deps.models.script('answer', wrong, wrong, wrong);
-      });
+      Given(
+        "every draft from the answer model quotes text that isn't in its source article",
+        () => {
+          const wrong = draft({ cites: [['kb-024', 'Standard: 500 actions per month']] });
+          deps.models.script('grade', gradeRelevant('kb-024'));
+          deps.models.script('answer', wrong, wrong, wrong);
+        },
+      );
       When(
         'a support agent asks "How many automation actions does the Standard plan include?"',
         async () => {
@@ -284,7 +304,7 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline }) => {
       And('the verify judge rejects "Extra actions cost $5" each time', () => {
         const rejected = { supported: false, unsupportedClaims: ['Extra actions cost $5'] };
         deps.models.script('verify', rejected);
-    deps.models.script('reverify', rejected, supported);
+        deps.models.script('reverify', rejected, supported);
       });
       When(
         'a support agent asks "How many automation actions does the Standard plan include?"',
@@ -299,16 +319,13 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline }) => {
         expect(deps.models.model('verify').calls).toHaveLength(1);
         expect(deps.models.model('reverify').calls).toHaveLength(2);
       });
-      And(
-        "the outcome is \"partial\" with a note that some details couldn't be verified",
-        () => {
-          expect(response).toMatchObject({ outcome: 'partial', declineReason: null });
-          expect(response.answer).toContain(
-            "Some details couldn't be verified against the knowledge base, so they were left out.",
-          );
-          expect(response.citations).toHaveLength(1);
-        },
-      );
+      And('the outcome is "partial" with a note that some details couldn\'t be verified', () => {
+        expect(response).toMatchObject({ outcome: 'partial', declineReason: null });
+        expect(response.answer).toContain(
+          "Some details couldn't be verified against the knowledge base, so they were left out.",
+        );
+        expect(response.citations).toHaveLength(1);
+      });
       And('the question is not recorded as a knowledge gap', async () => {
         expect((await listGaps(deps)).items).toEqual([]);
       });
@@ -366,50 +383,59 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline }) => {
     },
   );
 
-  Scenario('A citation names the article, the exact version and the quote', ({ Given, Then, And }) => {
-    Given(
-      'an answer that cites kb-024 version 1 with the quote "**Standard:** 250 actions per month"',
-      async () => {
-        deps.models.script('grade', gradeRelevant('kb-024'));
-        deps.models.script(
-          'answer',
-          draft({
-            answer: 'The Standard plan includes 250 actions per month [1].',
-            cites: [['kb-024', '**Standard:** 250 actions per month']],
-          }),
-        );
-        deps.models.script('verify', supported);
-        response = await answerQuestion(deps, { question: STANDARD_QUESTION });
-      },
-    );
-    Then('the citation links to the kb-024 article page with that quote to highlight', async () => {
-      const version = await versionOf('kb-024', 1);
-      expect(response.citations).toEqual([
-        {
-          n: 1,
-          articleId: 'kb-024',
-          versionId: version.id,
-          versionNo: 1,
-          versionCreatedAt: version.createdAt.toISOString(),
-          title: version.title,
-          url: version.url,
-          quote: '**Standard:** 250 actions per month',
-          updatedSince: false,
+  Scenario(
+    'A citation names the article, the exact version and the quote',
+    ({ Given, Then, And }) => {
+      Given(
+        'an answer that cites kb-024 version 1 with the quote "**Standard:** 250 actions per month"',
+        async () => {
+          deps.models.script('grade', gradeRelevant('kb-024'));
+          deps.models.script(
+            'answer',
+            draft({
+              answer: 'The Standard plan includes 250 actions per month [1].',
+              cites: [['kb-024', '**Standard:** 250 actions per month']],
+            }),
+          );
+          deps.models.script('verify', supported);
+          response = await answerQuestion(deps, { question: STANDARD_QUESTION });
         },
-      ]);
-    });
-    And('the citation is not marked as outdated', async () => {
-      const conversation = await getConversation(deps, response.conversationId);
-      expect(conversation.turns[0]?.citations[0]?.updatedSince).toBe(false);
-    });
-  });
+      );
+      Then(
+        'the citation links to the kb-024 article page with that quote to highlight',
+        async () => {
+          const version = await versionOf('kb-024', 1);
+          expect(response.citations).toEqual([
+            {
+              n: 1,
+              articleId: 'kb-024',
+              versionId: version.id,
+              versionNo: 1,
+              versionCreatedAt: version.createdAt.toISOString(),
+              title: version.title,
+              url: version.url,
+              quote: '**Standard:** 250 actions per month',
+              updatedSince: false,
+            },
+          ]);
+        },
+      );
+      And('the citation is not marked as outdated', async () => {
+        const conversation = await getConversation(deps, response.conversationId);
+        expect(conversation.turns[0]?.citations[0]?.updatedSince).toBe(false);
+      });
+    },
+  );
 
   Scenario('A citation is marked when its article has moved on', ({ Given, When, Then }) => {
     Given('an answer that cites kb-024 version 1', async () => {
       deps.models.script('grade', gradeRelevant('kb-024'));
       deps.models.script(
         'answer',
-        draft({ answer: '250 actions [1].', cites: [['kb-024', 'Standard: 250 actions per month']] }),
+        draft({
+          answer: '250 actions [1].',
+          cites: [['kb-024', 'Standard: 250 actions per month']],
+        }),
       );
       deps.models.script('verify', supported);
       response = await answerQuestion(deps, { question: STANDARD_QUESTION });

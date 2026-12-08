@@ -1,4 +1,4 @@
-# Worker
+# @kb/worker
 
 Runs every background job (D5). The queue is pg-boss, stored in the `pgboss` schema of the application
 database and used through the `JobQueue` interface of `@kb/core`.

@@ -56,7 +56,8 @@ backfill after deleting the chunks).
 
 - `prepareChunks({ title, bodyMd, status })` — pure: content → chunks (no I/O, no model). Chunks carry
   no ids, so they can be prepared before the new version row exists.
-- `embedChunks(deps, chunks)` — used by `backfill` only (writes never embed inline, C14); never throws, `null` embeddings on failure.
+- `embedChunks(deps, chunks)` — used by the test fixtures (production writes never embed inline,
+  C14); never throws, `null` embeddings on failure.
 - `replaceChunks(tx, articleId, versionId, chunks)` — inside the publishing transaction, once the
   version is inserted; stores the chunks under that article and version.
 - `backfill(deps)` — idempotent and self-healing: removes chunks of non-current/archived versions,

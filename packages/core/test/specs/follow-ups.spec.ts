@@ -149,46 +149,52 @@ describeSpec(feature, ({ Background, Scenario }) => {
     });
   });
 
-  Scenario('Earlier answers enter the history as short plain text', ({ Given, When, Then, And }) => {
-    const longAnswer = Array.from({ length: 110 }, (_, i) => `Word${String(i).padStart(4, '0')}`)
-      .join(' ')
-      .slice(0, 900);
-    const citations: StoredCitation[] = [1, 2].map((n) => ({
-      n,
-      articleId: 'kb-024',
-      versionId: randomUUID(),
-      versionNo: 1,
-      versionCreatedAt: SPEC_TODAY.toISOString(),
-      title: `Cited title ${n}`,
-      url: null,
-      quote: `Cited quote ${n}`,
-    }));
-    Given('a conversation whose last answer is 900 characters long and has 2 citations', async () => {
-      expect(longAnswer).toHaveLength(900);
-      await storeTurns(conversationId, [
-        { question: 'How many actions does Standard include?', answer: longAnswer, citations },
-      ]);
-    });
-    When('the agent asks a follow-up', async () => {
-      scriptFollowUpRun(deps);
-      response = await answerQuestion(deps, { question: FOLLOW_UP, conversationId });
-    });
-    Then('the rewrite step sees at most the first 600 characters of that answer', () => {
-      const [turn] = rewriteTurns(deps);
-      const seen = turn?.answer ?? '';
-      expect(seen.length).toBeLessThanOrEqual(600);
-      expect(seen.length).toBeGreaterThan(550);
-      expect(longAnswer.startsWith(seen.replace(/…$/, ''))).toBe(true);
-    });
-    And('it sees none of its citations', () => {
-      const [prompt] = promptsOf(deps, 'rewrite');
-      for (const citation of citations) {
-        expect(prompt).not.toContain(citation.quote);
-        expect(prompt).not.toContain(citation.title);
-        expect(prompt).not.toContain(citation.versionId);
-      }
-    });
-  });
+  Scenario(
+    'Earlier answers enter the history as short plain text',
+    ({ Given, When, Then, And }) => {
+      const longAnswer = Array.from({ length: 110 }, (_, i) => `Word${String(i).padStart(4, '0')}`)
+        .join(' ')
+        .slice(0, 900);
+      const citations: StoredCitation[] = [1, 2].map((n) => ({
+        n,
+        articleId: 'kb-024',
+        versionId: randomUUID(),
+        versionNo: 1,
+        versionCreatedAt: SPEC_TODAY.toISOString(),
+        title: `Cited title ${n}`,
+        url: null,
+        quote: `Cited quote ${n}`,
+      }));
+      Given(
+        'a conversation whose last answer is 900 characters long and has 2 citations',
+        async () => {
+          expect(longAnswer).toHaveLength(900);
+          await storeTurns(conversationId, [
+            { question: 'How many actions does Standard include?', answer: longAnswer, citations },
+          ]);
+        },
+      );
+      When('the agent asks a follow-up', async () => {
+        scriptFollowUpRun(deps);
+        response = await answerQuestion(deps, { question: FOLLOW_UP, conversationId });
+      });
+      Then('the rewrite step sees at most the first 600 characters of that answer', () => {
+        const [turn] = rewriteTurns(deps);
+        const seen = turn?.answer ?? '';
+        expect(seen.length).toBeLessThanOrEqual(600);
+        expect(seen.length).toBeGreaterThan(550);
+        expect(longAnswer.startsWith(seen.replace(/…$/, ''))).toBe(true);
+      });
+      And('it sees none of its citations', () => {
+        const [prompt] = promptsOf(deps, 'rewrite');
+        for (const citation of citations) {
+          expect(prompt).not.toContain(citation.quote);
+          expect(prompt).not.toContain(citation.title);
+          expect(prompt).not.toContain(citation.versionId);
+        }
+      });
+    },
+  );
 
   Scenario(
     'History over the token budget drops the oldest turns first',

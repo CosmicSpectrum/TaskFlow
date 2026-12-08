@@ -106,24 +106,21 @@ describeSpec(feature, ({ Background, Scenario, BeforeEachScenario }) => {
     });
   });
 
-  Scenario(
-    'Asking a question says clearly that no model is configured',
-    ({ When, Then, And }) => {
-      let outcome: Promise<unknown>;
-      When('a support agent asks "How many labels can a Status column have?"', () => {
-        outcome = answer.answerQuestion(deps, {
-          question: 'How many labels can a Status column have?',
-        });
-        outcome.catch(() => {}); // asserted in the next steps
+  Scenario('Asking a question says clearly that no model is configured', ({ When, Then, And }) => {
+    let outcome: Promise<unknown>;
+    When('a support agent asks "How many labels can a Status column have?"', () => {
+      outcome = answer.answerQuestion(deps, {
+        question: 'How many labels can a Status column have?',
       });
-      Then('the response says "LLM not configured"', async () => {
-        await expect(outcome).rejects.toThrow('LLM not configured');
-      });
-      And('no answer is given', async () => {
-        await expect(outcome).rejects.toBeInstanceOf(LlmNotConfiguredError);
-      });
-    },
-  );
+      outcome.catch(() => {}); // asserted in the next steps
+    });
+    Then('the response says "LLM not configured"', async () => {
+      await expect(outcome).rejects.toThrow('LLM not configured');
+    });
+    And('no answer is given', async () => {
+      await expect(outcome).rejects.toBeInstanceOf(LlmNotConfiguredError);
+    });
+  });
 
   Scenario('Product changes are kept and wait for AI', ({ When, And, Then }) => {
     When('the feed releases CHG-001', async () => {
@@ -192,7 +189,10 @@ describeSpec(feature, ({ Background, Scenario, BeforeEachScenario }) => {
       Then('a keyword search for "up to 50 labels" finds kb-006 version 2', async () => {
         const { mode, hits } = await searchChunks(deps, 'up to 50 labels');
         expect(mode).toBe('keyword');
-        expect(hits.find((h) => h.articleId === 'kb-006')).toMatchObject({ versionId, versionNo: 2 });
+        expect(hits.find((h) => h.articleId === 'kb-006')).toMatchObject({
+          versionId,
+          versionNo: 2,
+        });
       });
       And('kb-006 version 2 is waiting for its embedding', async () => {
         const chunks = await testDb.db

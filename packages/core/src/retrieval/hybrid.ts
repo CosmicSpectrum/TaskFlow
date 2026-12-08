@@ -20,6 +20,9 @@ export const DEFAULT_ARTICLE_K = 10;
  */
 export const MAX_EF_SEARCH = 1000;
 
+/** Candidates taken from each leg before fusion: a wide pool for `k` results. */
+const candidatePool = (k: number): number => Math.max(5 * k, 50);
+
 /** `hybrid`: vector + keyword. `keyword`: the query could not be embedded (no key, failure; C1). */
 export type RetrievalMode = 'hybrid' | 'keyword';
 
@@ -256,7 +259,7 @@ export async function searchChunks(
   options: SearchChunksOptions = {},
 ): Promise<ChunkSearchResult> {
   const k = options.k ?? DEFAULT_CHUNK_K;
-  const candidates = options.candidates ?? Math.max(5 * k, 50);
+  const candidates = options.candidates ?? candidatePool(k);
   const text = query.trim();
   if (text === '') return { mode: 'keyword', hits: [] };
   const embedding =
@@ -320,7 +323,7 @@ export async function searchArticles(
       query,
       embedding,
       k: chunksPerQuery,
-      candidates: Math.max(5 * chunksPerQuery, 50),
+      candidates: candidatePool(chunksPerQuery),
     });
     let rank = 0;
     const seen = new Set<string>();

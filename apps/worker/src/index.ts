@@ -30,13 +30,14 @@ const deps: CoreDeps = {
 // Heartbeat for the docker compose healthcheck, which fails when the file is older than 30 s: the
 // file is rewritten every 10 s while the event loop is responsive.
 const HEARTBEAT_FILE = path.join(tmpdir(), 'kb-worker-heartbeat');
+const HEARTBEAT_INTERVAL_MS = 10_000;
 function beat(): void {
   writeFile(HEARTBEAT_FILE, new Date().toISOString()).catch((error: unknown) => {
     logger.warn({ err: error }, 'heartbeat write failed');
   });
 }
 beat();
-const heartbeat = setInterval(beat, 10_000);
+const heartbeat = setInterval(beat, HEARTBEAT_INTERVAL_MS);
 
 let shuttingDown = false;
 async function shutdown(signal: NodeJS.Signals | 'error', code = 0): Promise<void> {
