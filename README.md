@@ -39,7 +39,8 @@ and version history work, and AI features say they aren't configured.
    article's history.
 5. Ask "Does TaskFlow integrate with Salesforce?" → declined, and listed on the Knowledge gaps page.
 
-**The evaluation** needs Node 26 and pnpm (`corepack enable`):
+**The evaluation** needs Node 26 and pnpm 12 (`npm install -g pnpm@12.23.0`; corepack no longer
+ships with Node 25+):
 
 ```bash
 pnpm install
