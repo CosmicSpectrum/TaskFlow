@@ -28,6 +28,12 @@
     "db:migrate": "node --env-file-if-exists=../../.env --conditions=@kb/source src/bin/migrate.ts",
     "db:seed": "node --env-file-if-exists=../../.env --conditions=@kb/source src/bin/seed.ts"
   },
+  "dependencies": {
+    "@kb/shared": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "pg": "catalog:",
+    "zod": "catalog:"
+  },
   "devDependencies": {
     "@testcontainers/postgresql": "^12.2.2",
     "@types/node": "catalog:",
@@ -35,12 +41,6 @@
     "drizzle-kit": "^0.31.11",
     "testcontainers": "^12.2.2",
     "typescript": "catalog:"
-  },
-  "dependencies": {
-    "@kb/shared": "workspace:*",
-    "drizzle-orm": "catalog:",
-    "pg": "catalog:",
-    "zod": "catalog:"
   },
   "files": [
     "dist",

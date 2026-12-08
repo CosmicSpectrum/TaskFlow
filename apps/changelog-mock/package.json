@@ -10,14 +10,14 @@
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json"
   },
-  "devDependencies": {
-    "@types/node": "catalog:",
-    "typescript": "catalog:"
-  },
   "dependencies": {
     "@kb/core": "workspace:*",
     "@kb/shared": "workspace:*",
     "csv-parse": "^7.0.3",
     "pino": "^10.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
   }
 }

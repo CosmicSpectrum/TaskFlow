@@ -6,7 +6,7 @@ branch in `createModelProvider`.
 
 | Task         | Used by                                       | Env variable       | Temperature variable       | Default model           | Thinking (default) | Why                                                                                  |
 | ------------ | --------------------------------------------- | ------------------ | -------------------------- | ----------------------- | ------------------ | ------------------------------------------------------------------------------------ |
-| `answer`     | answer graph: generate the cited answer       | `MODEL_ANSWER`     | `MODEL_ANSWER_TEMPERATURE` | `gemini-3.8-flash`      | `low`              | High volume, latency-sensitive, must stay faithful to sources.                       |
+| `answer`     | answer graph: generate the cited answer       | `MODEL_ANSWER`     | `MODEL_ANSWER_TEMPERATURE` | `gemini-3.8-flash`      | low                | High volume, latency-sensitive, must stay faithful to sources.                       |
 | `rewrite`    | answer graph: follow-up → standalone question | `MODEL_ANSWER`     | `MODEL_ANSWER_TEMPERATURE` | `gemini-3.8-flash`      | low                | Only when there is history; flash-lite returned follow-ups unchanged (C21).          |
 | `grade`      | answer graph: relevance of all chunks         | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | minimal            | A short judgement on the latency path of every question (C20: was `MODEL_ANSWER`).   |
 | `verify`     | answer graph: LLM judge of the first draft    | `MODEL_SCREEN`     | `MODEL_SCREEN_TEMPERATURE` | `gemini-3.5-flash-lite` | minimal            | Every answer; its rejections proved reliable (C22). Sees each quote's passage (C21). |
@@ -41,7 +41,7 @@ branch in `createModelProvider`.
   be supported (Gemini 3.8 Flash rejects `minimal` with a 400, so `rewrite` on the answer model gets
   `low` too). `answer` defaults to `low` since live run 2: at the provider default, answers over
   conflicting sources thought for 20–67 s; at `low` the same answers took 6–10 s, still correct.
-- **Judge timeout (C20):** `grade`, `verify` and `compliance` run through `invokeWithTimeout`:
+- **Judge timeout (C20):** `grade`, `verify`, `reverify` and `compliance` run through `invokeWithTimeout`:
   LangChain's per-call `timeout` (`JUDGE_TIMEOUT_MS` = 20 s, which becomes the call's abort signal),
   retried once on timeout (`TimeoutError`), then the error is thrown as before. Other errors and a
   caller's own abort are not retried here.
@@ -74,7 +74,8 @@ branch in `createModelProvider`.
 - **Embeddings:** `gemini-embedding-001` truncated to 768 dims (`outputDimensionality`). Vectors are
   not re-normalized: cosine distance is scale-invariant. `@langchain/google-genai`'s `embedDocuments`
   returns empty vectors for a failed batch instead of throwing, so we use `ThrowingGoogleEmbeddings`:
-  one `embedQuery`-style request per text (same task type and dims) under `Promise.all`, so a failure
+  one `embedQuery`-style request per text (same task type and dims), sent in groups of
+  `EMBEDDING_CONCURRENCY` (5), so a failure
   throws the provider's error and goes through the retry classifier. Any vector that is not 768 finite
   numbers is still treated as "not embedded" (C1).
 

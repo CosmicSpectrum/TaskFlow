@@ -2,7 +2,7 @@
   "name": "@kb/shared",
   "version": "0.0.0",
   "private": true,
-  "description": "API contract schemas (zod) and types shared by api, worker and web. Filled in step 0c.",
+  "description": "API contract schemas (zod) and types shared by api, worker and web.",
   "type": "module",
   "exports": {
     ".": {

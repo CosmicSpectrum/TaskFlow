@@ -1,7 +1,7 @@
 # @kb/web
 
 React 19 + Vite + antd + TanStack Query + React Router. Talks to the API only through the route map
-in `@kb/shared`. Layout and theme are ported from the design package
+in `@kb/shared`. Layout and theme follow the UI mock-ups
 (light theme only, laid out for desktop).
 
 ```
@@ -22,9 +22,9 @@ pnpm --filter @kb/web dev      # dev server on :5173, proxies /api to the local 
 
 ## Mock mode
 
-Sample data held in memory, for development and for future end-to-end and component tests. It exists
+Sample data held in memory, for development and the component tests. It exists
 **only** in the dev server and in builds made with `VITE_API_MOCK=1`; a production build (including
-`docker compose up`) contains neither the mock server nor its data (C16).
+`docker compose up`) contains neither the mock server nor its data.
 
 - Dev server: add `?mock=1` to any URL to switch that tab (a "Mock data" tag shows in the header);
   `?mock=0` switches back.

@@ -31,7 +31,8 @@ let reviewer = '';
 
 const propose = (fixture: ProposalFixture) => insertProposal(testDb.db, fixture);
 const current = (articleId: string) => currentVersion(testDb.db, articleId);
-const accept = (proposalId: string) => kb.acceptProposal(deps, proposalId, { reviewer, reason: undefined });
+const accept = (proposalId: string) =>
+  kb.acceptProposal(deps, proposalId, { reviewer, reason: undefined });
 
 const STANDARD_LIMIT = ['**Standard:** 250 actions', '**Standard:** 1,500 actions'] as const;
 const PRO_LIMIT = ['**Pro:** 25,000 actions', '**Pro:** 50,000 actions'] as const;
@@ -107,110 +108,116 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline }) => {
     });
   });
 
-  Scenario('Accepting a proposal publishes a new version immediately', ({ Given, When, Then, And }) => {
-    let proposalId = '';
-    Given(
-      'a pending CHG-004 proposal for kb-024, drafted against version 1, that sets Standard to 1,500 and Pro to 50,000 actions per month',
-      async () => {
-        proposalId = await propose({
-          change: 'CHG-004',
-          articleId: 'kb-024',
-          replace: [STANDARD_LIMIT, PRO_LIMIT],
-        });
-      },
-    );
-    When('Dana accepts it', async () => {
-      await accept(proposalId);
-    });
-    Then('kb-024 is at version 2, created from that proposal by Dana', async () => {
-      expect(await current('kb-024')).toMatchObject({
-        versionNo: 2,
-        source: 'proposal',
-        proposalId,
-        author: 'Dana',
-      });
-    });
-    And('the proposal is "accepted" and linked to version 2', async () => {
-      expect(await kb.getProposal(deps, proposalId)).toMatchObject({
-        status: 'accepted',
-        reviewer: 'Dana',
-        resultingVersionId: (await current('kb-024')).id,
-      });
-    });
-    And(
-      'searching the knowledge base for "1,500 actions per month" finds kb-024 version 2',
-      async () => {
-        await runWorker();
-await expectFound('1,500 actions per month', 'kb-024', 2);
-      },
-    );
-    And("kb-024's history lists version 1 and version 2", async () => {
-      expect(await versionNumbers('kb-024')).toEqual([2, 1]);
-    });
-  });
-
-  ScenarioOutline('Each proposal type is applied as a new version', ({ Given, When, Then }, row) => {
-    let proposalId = '';
-    const proposalFor: Record<string, ProposalFixture> = {
-      create: {
-        change: 'CHG-002',
-        type: 'create',
-        content: {
-          title: 'Automation Run History',
-          category: 'Automations',
-          tags: ['automations', 'history'],
-          bodyMd: 'Open Automate > Run history to see every automation run on a board.',
+  Scenario(
+    'Accepting a proposal publishes a new version immediately',
+    ({ Given, When, Then, And }) => {
+      let proposalId = '';
+      Given(
+        'a pending CHG-004 proposal for kb-024, drafted against version 1, that sets Standard to 1,500 and Pro to 50,000 actions per month',
+        async () => {
+          proposalId = await propose({
+            change: 'CHG-004',
+            articleId: 'kb-024',
+            replace: [STANDARD_LIMIT, PRO_LIMIT],
+          });
         },
-      },
-      update: {
-        change: 'CHG-002',
-        articleId: 'kb-026',
-        replace: [
-          [
-            "TaskFlow doesn't keep a history of automation runs.",
-            'Open Automate > Run history to see every run.',
-          ],
-        ],
-      },
-      archive: { change: 'manual-1', type: 'archive', articleId: 'kb-009' },
-    };
-    const checks: Record<string, () => Promise<void>> = {
-      create: async () => {
-        expect(await current('kb-031')).toMatchObject({
-          versionNo: 1,
-          status: 'active',
-          title: 'Automation Run History',
-          url: null,
+      );
+      When('Dana accepts it', async () => {
+        await accept(proposalId);
+      });
+      Then('kb-024 is at version 2, created from that proposal by Dana', async () => {
+        expect(await current('kb-024')).toMatchObject({
+          versionNo: 2,
+          source: 'proposal',
+          proposalId,
+          author: 'Dana',
         });
-        expect((await kb.getProposal(deps, proposalId)).article).toEqual({
-          id: 'kb-031',
-          title: 'Automation Run History',
+      });
+      And('the proposal is "accepted" and linked to version 2', async () => {
+        expect(await kb.getProposal(deps, proposalId)).toMatchObject({
+          status: 'accepted',
+          reviewer: 'Dana',
+          resultingVersionId: (await current('kb-024')).id,
         });
-        await runWorker();
-await expectFound('Automation Run History', 'kb-031', 1);
-      },
-      update: async () => {
-        const version = await current('kb-026');
-        expect(version.versionNo).toBe(2);
-        expect(version.bodyMd).toBe((await kb.getProposal(deps, proposalId)).proposed?.bodyMd);
-        expect(version.bodyMd).toContain('Open Automate > Run history to see every run.');
-      },
-      archive: async () => {
-        expect(await current('kb-009')).toMatchObject({ versionNo: 2, status: 'archived' });
-        await expectNeverFound('kb-009');
-      },
-    };
+      });
+      And(
+        'searching the knowledge base for "1,500 actions per month" finds kb-024 version 2',
+        async () => {
+          await runWorker();
+          await expectFound('1,500 actions per month', 'kb-024', 2);
+        },
+      );
+      And("kb-024's history lists version 1 and version 2", async () => {
+        expect(await versionNumbers('kb-024')).toEqual([2, 1]);
+      });
+    },
+  );
 
-    Given('a pending <type> proposal <target>', async () => {
-      proposalId = await propose(proposalFor[String(row.type)]!);
-    });
-    When('Dana accepts it', async () => {
-      await accept(proposalId);
-    });
-    Then('<result>', async () => {
-      await checks[String(row.type)]!();
-    });
-  });
+  ScenarioOutline(
+    'Each proposal type is applied as a new version',
+    ({ Given, When, Then }, row) => {
+      let proposalId = '';
+      const proposalFor: Record<string, ProposalFixture> = {
+        create: {
+          change: 'CHG-002',
+          type: 'create',
+          content: {
+            title: 'Automation Run History',
+            category: 'Automations',
+            tags: ['automations', 'history'],
+            bodyMd: 'Open Automate > Run history to see every automation run on a board.',
+          },
+        },
+        update: {
+          change: 'CHG-002',
+          articleId: 'kb-026',
+          replace: [
+            [
+              "TaskFlow doesn't keep a history of automation runs.",
+              'Open Automate > Run history to see every run.',
+            ],
+          ],
+        },
+        archive: { change: 'manual-1', type: 'archive', articleId: 'kb-009' },
+      };
+      const checks: Record<string, () => Promise<void>> = {
+        create: async () => {
+          expect(await current('kb-031')).toMatchObject({
+            versionNo: 1,
+            status: 'active',
+            title: 'Automation Run History',
+            url: null,
+          });
+          expect((await kb.getProposal(deps, proposalId)).article).toEqual({
+            id: 'kb-031',
+            title: 'Automation Run History',
+          });
+          await runWorker();
+          await expectFound('Automation Run History', 'kb-031', 1);
+        },
+        update: async () => {
+          const version = await current('kb-026');
+          expect(version.versionNo).toBe(2);
+          expect(version.bodyMd).toBe((await kb.getProposal(deps, proposalId)).proposed?.bodyMd);
+          expect(version.bodyMd).toContain('Open Automate > Run history to see every run.');
+        },
+        archive: async () => {
+          expect(await current('kb-009')).toMatchObject({ versionNo: 2, status: 'archived' });
+          await expectNeverFound('kb-009');
+        },
+      };
+
+      Given('a pending <type> proposal <target>', async () => {
+        proposalId = await propose(proposalFor[String(row.type)]!);
+      });
+      When('Dana accepts it', async () => {
+        await accept(proposalId);
+      });
+      Then('<result>', async () => {
+        await checks[String(row.type)]!();
+      });
+    },
+  );
 
   Scenario("Edit-and-accept publishes the reviewer's wording", ({ Given, When, Then, And }) => {
     const wording = 'Yes. Open Automate > Run history on the board.';
@@ -231,7 +238,10 @@ await expectFound('Automation Run History', 'kb-031', 1);
         await kb.acceptProposal(deps, proposalId, {
           reviewer,
           reason: undefined,
-          edited: { ...proposed!, bodyMd: proposed!.bodyMd.replace('Yes, in Run history.', wording) },
+          edited: {
+            ...proposed!,
+            bodyMd: proposed!.bodyMd.replace('Yes, in Run history.', wording),
+          },
         });
       },
     );
@@ -318,7 +328,10 @@ await expectFound('Automation Run History', 'kb-031', 1);
     });
     Then('the review is refused as a conflict', () => {
       expect(refusal).toBeInstanceOf(kb.NotPendingError);
-      expect(refusal).toMatchObject({ code: 'NOT_PENDING', details: { status: String(row.status) } });
+      expect(refusal).toMatchObject({
+        code: 'NOT_PENDING',
+        details: { status: String(row.status) },
+      });
     });
     And("the proposal and kb-024 don't change", async () => {
       expect(await kb.getProposal(deps, proposalId)).toEqual(before);
@@ -592,7 +605,7 @@ await expectFound('Automation Run History', 'kb-031', 1);
         'searching the knowledge base for "250 actions per month" finds kb-024 version 3',
         async () => {
           await runWorker();
-await expectFound('250 actions per month', 'kb-024', 3);
+          await expectFound('250 actions per month', 'kb-024', 3);
         },
       );
     },
@@ -621,7 +634,7 @@ await expectFound('250 actions per month', 'kb-024', 3);
       const version = await current('kb-009');
       expect(version).toMatchObject({ versionNo: 3, status: 'active' });
       await runWorker();
-await expectFound(version.title, 'kb-009', 3);
+      await expectFound(version.title, 'kb-009', 3);
     });
   });
 });

@@ -304,7 +304,8 @@ describeSpec(feature, ({ Background, Scenario, ScenarioOutline, BeforeEachScenar
           const drafts = run.models.model('draft').calls.map(promptText);
           expect(plans).toHaveLength(1);
           expect(drafts).toHaveLength(2);
-          for (const prompt of plans) expect(prompt).toContain(`Reviewer rules (must follow):\n${rules}`);
+          for (const prompt of plans)
+            expect(prompt).toContain(`Reviewer rules (must follow):\n${rules}`);
           // Drafting applies a rule only where its "When …" condition fits the article (C20).
           for (const prompt of drafts) {
             expect(prompt).toContain('Apply a rule only if its condition clearly fits');

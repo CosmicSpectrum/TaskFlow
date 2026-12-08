@@ -25,8 +25,8 @@ One parameterized SQL query (`hybridSearchSql`) per search:
 
 Entry points:
 
-- `searchChunks(deps, query, { k })` → chunks for the answer graph, also wrapped as the LangChain
-  `HybridRetriever` (`BaseRetriever`; Documents carry `articleId`, `versionId`, `versionNo`, `chunkId`,
+- `searchChunks(deps, query, { k })` → chunks for the answer graph (called directly), also wrapped
+  as the LangChain `HybridRetriever` for interop (`BaseRetriever`; Documents carry `articleId`, `versionId`, `versionNo`, `chunkId`,
   `title`, `url`, `updatedAt`, `score`, `retrievalMode`).
 - `searchArticles(deps, queries[], { k })` → articles for the change graph's candidate step: one hybrid
   query per search query, articles ranked per query by their best chunk, then fused across queries with

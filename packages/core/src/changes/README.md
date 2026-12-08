@@ -1,4 +1,4 @@
-# Change graph
+# core/changes — change graph
 
 `processChange` runs one LangGraph `StateGraph` per product change (D9): explicit steps, every model
 call a traced step. A model reply that cannot be parsed throws, so the job fails and the queue
