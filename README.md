@@ -58,6 +58,20 @@ step's output, latency and tokens are stored, so every answer and proposal can b
   update / archive actions → draft each (updates are find/replace edits with a reason per edit) →
   validate in code → save proposals.
 
+The chosen learning loop mechanism:
+
+```mermaid
+flowchart LR
+  reject[Reject with a reason,<br/>or edit then accept] --> lesson[Worker distills one rule:<br/>When ..., do ...]
+  lesson --> store[(Lessons, embedded,<br/>scoped by change type)]
+  change[Next product change] --> fetch[Fetch similar lessons]
+  store --> fetch
+  fetch --> draft[Plan and draft<br/>with the lessons]
+  draft --> check{Compliance check}
+  check -->|breaks a lesson| draft
+  check -->|passes, or a warning<br/>after one retry| queue[Review queue]
+```
+
 Data model and write rules: [docs/data-model.md](docs/data-model.md). Every decision, with
 alternatives: [docs/decisions.md](docs/decisions.md).
 
