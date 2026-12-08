@@ -103,6 +103,15 @@ Feature: Answering support questions from the knowledge base
     And no more than 2 drafts were generated
 
   @deterministic
+  Scenario: Claims the judge still rejects in the last draft are removed instead of declining the answer
+    Given every draft from the answer model adds "Extra actions cost $5." to a supported answer
+    And the verify judge rejects "Extra actions cost $5" each time
+    When a support agent asks "How many automation actions does the Standard plan include?"
+    Then the rejected claim is removed and the rest is verified again
+    And the outcome is "partial" with a note that some details couldn't be verified
+    And the question is not recorded as a knowledge gap
+
+  @deterministic
   Scenario Outline: Quotes are checked after normalizing whitespace, Markdown and case
     When the quote "<quote>" is checked against kb-024 version 1
     Then the quote check <result>

@@ -55,6 +55,7 @@ export const ConfigSchema = z.object({
   THINKING_LEVEL_REWRITE: optionalThinkingLevel,
   THINKING_LEVEL_GRADE: optionalThinkingLevel,
   THINKING_LEVEL_VERIFY: optionalThinkingLevel,
+  THINKING_LEVEL_REVERIFY: optionalThinkingLevel,
   THINKING_LEVEL_NORMALIZE: optionalThinkingLevel,
   THINKING_LEVEL_SCREEN: optionalThinkingLevel,
   THINKING_LEVEL_PLAN: optionalThinkingLevel,

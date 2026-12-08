@@ -11,8 +11,10 @@ export const LLM_TASKS = [
   'rewrite',
   /** Answer graph: grade all retrieved chunks for relevance in one call. */
   'grade',
-  /** Answer graph: LLM judge of the drafted answer (after the deterministic quote check). */
+  /** Answer graph: LLM judge of the first draft (after the deterministic quote check). */
   'verify',
+  /** Answer graph: LLM judge of the second draft and the trimmed draft: the stronger judge (C22). */
+  'reverify',
   /** Change graph: normalize a change (incl. free-text manual changes) into a structured change. */
   'normalize',
   /** Change graph: screen each candidate article (runs per article per change; dominates cost). */
@@ -33,12 +35,16 @@ export type LlmTask = (typeof LLM_TASKS)[number];
 /** Config keys holding a chat model name. */
 export type ModelConfigKey = 'MODEL_ANSWER' | 'MODEL_SCREEN' | 'MODEL_DRAFT' | 'MODEL_JUDGE';
 
-/** Which env model variable each task uses (D4, D7, D10; grade and verify on flash-lite since C20; rewrite on the answer model since C21). */
+/**
+ * Which env model variable each task uses (D4, D7, D10; grade and verify on flash-lite since C20;
+ * rewrite on the answer model since C21; reverify on the answer model since C22).
+ */
 export const TASK_MODEL_KEY = {
   answer: 'MODEL_ANSWER',
   rewrite: 'MODEL_ANSWER',
   grade: 'MODEL_SCREEN',
   verify: 'MODEL_SCREEN',
+  reverify: 'MODEL_ANSWER',
   normalize: 'MODEL_DRAFT',
   screen: 'MODEL_SCREEN',
   plan: 'MODEL_DRAFT',
@@ -84,6 +90,7 @@ export const TASK_THINKING_DEFAULTS = {
   rewrite: 'low',
   grade: 'minimal',
   verify: 'minimal',
+  reverify: 'low',
   normalize: 'low',
   screen: 'minimal',
   plan: 'default',

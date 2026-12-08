@@ -8,11 +8,12 @@ import type { TraceRecorder } from '../trace/recorder.ts';
 import { checkDraft, loadVersionTexts } from './check-draft.ts';
 import { quoteContext } from './quotes.ts';
 import type { HistoryTurn } from './history.ts';
-import { DECLINE_MESSAGES, withMissingPart } from './messages.ts';
+import { DECLINE_MESSAGES, TRIMMED_NOTE, withMissingPart } from './messages.ts';
 import { answerMessages } from './prompts/answer.ts';
 import { gradeMessages } from './prompts/grade.ts';
 import { rewriteQuestionMessages } from './prompts/rewrite-question.ts';
 import { rewriteSearchMessages } from './prompts/rewrite-search.ts';
+import { trimMessages } from './prompts/trim.ts';
 import { verifyMessages } from './prompts/verify.ts';
 import {
   type AnswerDraft,
@@ -25,6 +26,7 @@ import {
   toGrade,
 } from './schemas.ts';
 import { type RelevantSource, type Source, newestFirst, toSource } from './sources.ts';
+import { tidyDraft } from './tidy-draft.ts';
 
 /** Chunks retrieved per search (D7). */
 export const RETRIEVE_K = 8;
@@ -66,10 +68,21 @@ const AnswerState = Annotation.Root({
   draft: replacedField<AnswerDraft | null>(() => null),
   /** Why the last draft failed verification, given to the next one. */
   feedback: replacedField<string | null>(() => null),
+  /** The claims the judge rejected in the last draft: what `trim` removes (C22). */
+  unsupportedClaims: replacedField<string[]>(() => []),
+  /** True once `trim` ran: the trimmed draft gets no further chance. */
+  trimmed: replacedField<boolean>(() => false),
   /** Set by the node that ends the run. */
   result: replacedField<AnswerResult | null>(() => null),
 });
 type State = typeof AnswerState.State;
+
+/**
+ * Added to the judge's named claims in the feedback for the next draft (C22): a rejected draft tends
+ * to add more markers on the same thin quotes; this says how to fix it. Only rejected drafts see it.
+ */
+const JUDGE_FEEDBACK_HOW_TO_FIX =
+  "For each claim listed, cite a quote that states it, or leave the claim out. When the answer covers several items, write one bullet per item, each with its own citation whose quote states that item. Don't add new claims.";
 
 /** Used when the judge rejects a draft without naming a claim, so the feedback is never empty. */
 const GENERIC_JUDGE_FEEDBACK =
@@ -117,6 +130,15 @@ function answered(draft: AnswerDraft, sources: readonly RelevantSource[]): Answe
   };
 }
 
+/**
+ * A trimmed draft that passed verification (C22): always partial, with a note that some details were
+ * left out. A draft that was already partial keeps its missing part (and stays a knowledge gap).
+ */
+function trimmedAnswer(draft: AnswerDraft, sources: readonly RelevantSource[]): AnswerResult {
+  const withNote = { ...draft, answer: `${draft.answer.trim()}\n\n${TRIMMED_NOTE}` };
+  return { ...answered(withNote, sources), outcome: 'partial' };
+}
+
 // --- Routes (conditional edges) ---------------------------------------------------------------
 
 /** Only a follow-up (a conversation with history) is rewritten into a standalone question. */
@@ -135,9 +157,18 @@ function afterGenerate(state: State) {
   return state.result !== null ? END : 'verify';
 }
 
-/** Verified or out of drafts ends the run; otherwise regenerate with the feedback. */
+/**
+ * Verified, declined or trimmed already: the run ends. A last draft the judge rejected with named
+ * claims is trimmed (C22); an earlier one is regenerated with the feedback.
+ */
 function afterVerify(state: State) {
-  return state.result !== null ? END : 'generate';
+  if (state.result !== null) return END;
+  return state.drafts >= MAX_DRAFTS ? 'trim' : 'generate';
+}
+
+/** A trimmed draft is verified again, unless nothing was left of it. */
+function afterTrim(state: State) {
+  return state.result !== null ? END : 'verify';
 }
 
 /**
@@ -240,7 +271,7 @@ export function buildAnswerGraph(deps: CoreDeps, trace: TraceRecorder) {
           answerMessages({ question: state.standaloneQuestion, sources: state.relevant, retry }),
           step.config,
         )
-        .then(toAnswerDraft),
+        .then((output) => tidyDraft(toAnswerDraft(output))),
     );
     const drafts = state.drafts + 1;
     // The answer model can only decline as "not covered": off-topic and injection are decided at
@@ -268,6 +299,7 @@ export function buildAnswerGraph(deps: CoreDeps, trace: TraceRecorder) {
     );
 
     let feedback = problems.join('\n');
+    let unsupportedClaims: string[] = [];
     // The judge runs only on drafts whose quotes are real: a made-up quote is already a failure.
     if (problems.length === 0) {
       const citations = draft.citations.map((c) => {
@@ -280,27 +312,64 @@ export function buildAnswerGraph(deps: CoreDeps, trace: TraceRecorder) {
           context: quoteContext(c.quote, source.content),
         };
       });
+      // C22: the first draft gets the fast judge, whose rejections proved reliable (Flash agreed with
+      // 23 of 24); the second and the trimmed draft get the stronger one, where the fast judge
+      // rejected correct multi-quote and conflict claims.
+      const judgeTask = state.drafts >= 2 || state.trimmed ? 'reverify' : 'verify';
       const verdict = await trace.step('verify:judge', (step) =>
         invokeWithTimeout(
-          deps.models.chat('verify').withStructuredOutput(VerdictSchema),
+          deps.models.chat(judgeTask).withStructuredOutput(VerdictSchema),
           verifyMessages({ question: state.standaloneQuestion, answer: draft.answer, citations }),
           step.config,
         ),
       );
       if (verdict.supported && verdict.unsupportedClaims.length === 0) {
-        return { feedback: null, result: answered(draft, relevant) };
+        const result = state.trimmed ? trimmedAnswer(draft, relevant) : answered(draft, relevant);
+        return { feedback: null, result };
       }
+      unsupportedClaims = verdict.unsupportedClaims;
       feedback =
         verdict.unsupportedClaims.length === 0
           ? GENERIC_JUDGE_FEEDBACK
           : [
               'These claims are not supported by the cited quotes:',
               ...verdict.unsupportedClaims.map((claim) => `- ${claim}`),
+              JUDGE_FEEDBACK_HOW_TO_FIX,
             ].join('\n');
     }
 
-    if (state.drafts >= MAX_DRAFTS) return { feedback, result: declined('verification_failed') };
-    return { feedback };
+    // Declined: a trimmed draft that still fails, or a last draft with made-up quotes or a judge
+    // verdict that names no claim to remove. A last draft with named claims goes to `trim` (C22).
+    const lastDraft = state.drafts >= MAX_DRAFTS;
+    if (state.trimmed || (lastDraft && unsupportedClaims.length === 0)) {
+      return { feedback, unsupportedClaims, result: declined('verification_failed') };
+    }
+    return { feedback, unsupportedClaims };
+  }
+
+  // C22: instead of declining a whole answer over a few unsupported claims, remove exactly those
+  // claims once and verify what is left. Never adds content; never runs on made-up quotes.
+  async function trim(state: State): Promise<Partial<State>> {
+    const { draft } = state;
+    if (!draft) throw new Error('trim ran without a draft');
+    const trimmed = await trace.step('trim', (step) =>
+      deps.models
+        .chat('answer')
+        .withStructuredOutput(AnswerDraftSchema)
+        .invoke(
+          trimMessages({
+            question: state.standaloneQuestion,
+            draft,
+            unsupportedClaims: state.unsupportedClaims,
+          }),
+          step.config,
+        )
+        .then((output) => tidyDraft(toAnswerDraft(output))),
+    );
+    if (trimmed.status === 'declined' || trimmed.answer.trim() === '') {
+      return { draft: trimmed, trimmed: true, result: declined('verification_failed') };
+    }
+    return { draft: trimmed, trimmed: true };
   }
 
   return new StateGraph(AnswerState)
@@ -310,13 +379,15 @@ export function buildAnswerGraph(deps: CoreDeps, trace: TraceRecorder) {
     .addNode('rewrite-search', rewriteSearch)
     .addNode('generate', generate)
     .addNode('verify', verify)
+    .addNode('trim', trim)
     .addConditionalEdges(START, routeStart, ['rewrite', 'retrieve'])
     .addEdge('rewrite', 'retrieve')
     .addEdge('retrieve', 'grade')
     .addConditionalEdges('grade', afterGrade, ['generate', 'rewrite-search', END])
     .addEdge('rewrite-search', 'retrieve')
     .addConditionalEdges('generate', afterGenerate, ['verify', END])
-    .addConditionalEdges('verify', afterVerify, ['generate', END])
+    .addConditionalEdges('verify', afterVerify, ['generate', 'trim', END])
+    .addConditionalEdges('trim', afterTrim, ['verify', END])
     .compile({ name: 'answer-graph' });
 }
 

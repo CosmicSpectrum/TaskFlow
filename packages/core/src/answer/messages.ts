@@ -15,6 +15,13 @@ export const DECLINE_MESSAGES: Record<DeclineReason, string> = {
 };
 
 /**
+ * Added by code to an answer whose last draft was trimmed of unsupported claims (C22): the agent sees
+ * that the answer is incomplete, without any model-written claim about what was removed.
+ */
+export const TRIMMED_NOTE =
+  "Some details couldn't be verified against the knowledge base, so they were left out.";
+
+/**
  * Partial answers: the model answers only the covered part; code adds what is missing, so the judge
  * never has to accept an unsourced "not covered" claim.
  */
