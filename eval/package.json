@@ -13,7 +13,7 @@
     "@kb/core": "workspace:*",
     "@kb/db": "workspace:*",
     "@kb/shared": "workspace:*",
-    "@langchain/core": "^1.5.2",
+    "@langchain/core": "^1.5.4",
     "csv-parse": "^7.0.3",
     "yaml": "^2.9.1",
     "zod": "catalog:"
