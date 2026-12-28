@@ -35,11 +35,11 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@testcontainers/postgresql": "^12.2.2",
+    "@testcontainers/postgresql": "^12.2.3",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
     "drizzle-kit": "^0.31.11",
-    "testcontainers": "^12.2.2",
+    "testcontainers": "^12.2.3",
     "typescript": "catalog:"
   },
   "files": [
